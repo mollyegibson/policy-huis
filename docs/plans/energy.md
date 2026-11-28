@@ -1,8 +1,8 @@
 # Energy Estimates Plan
 
-Draft, November 12, 2026; revised November 24, 2026, when the Sustainable AI Group (SAIG) sent CLEER per-token factors for both cloud configurations, November 25, 2026, when the factors moved into the `app` database, and November 27, 2026, when the dashboard came first and the estimate moved to when it is read.
+Draft, November 12, 2026; revised November 24, 2026, when the Sustainable AI Group (SAIG) sent CLEER per-token factors for both cloud configurations, November 25, 2026, when the factors moved into the `app` database, November 27, 2026, when the dashboard came first and the estimate moved to when it is read, and November 28, 2026, when each answer gained its estimate.
 
-This plan estimates the energy of the two cloud configurations, `open_cloud` (DeepSeek-V4-Flash-0731 through OpenRouter) and `frontier` (Claude Opus 5.5), over each evaluation run, on a public dashboard tab that compares their accuracy and energy on the latest run. An estimate under each answer comes later (see [Under each answer](#under-each-answer)).
+This plan estimates the energy of the two cloud configurations, `open_cloud` (DeepSeek-V4-Flash-0731 through OpenRouter) and `frontier` (Claude Opus 5.5), over each evaluation run, on a public dashboard tab that compares their accuracy and energy on the latest run. Each answer in the browser app also shows its own estimate (see [Under each answer](#under-each-answer)).
 
 ## Decisions
 
@@ -11,7 +11,7 @@ Recorded November 12, 2026, by the San Francisco owner, and revised November 24,
 1. **One method for both configurations,** so a difference between them comes from the models, not from mixing methods.
 2. **The method is CLEER** (Closed-model Latent Energy Estimation Range) from the [Sustainable AI Group](https://www.sustainableaigroup.com), release **CLEER-Text-0926**, turned into facility energy with SAIG's [AI emissions methodology](https://reports.sustainableaigroup.com/ai-emissions/) **CAIEC-0926**, and applied to each answer's own token counts. EcoLogits is not used: it counts output tokens only, and input tokens are most of this agent's work (see [Why CLEER](#why-cleer)).
 3. **Claude Opus 5 stands in for Opus 5.5** until CLEER's December release adds Opus 5.5, as SAIG suggested. Every `frontier` figure names the CLEER model it uses.
-4. **The backend estimates energy when the dashboard is read,** from each answer's stored token counts and the factors loaded into the `app` database. The factors never enter the repository (see [Factor terms](#factor-terms)). The dashboard comes first: an estimate under a single answer has little to compare it with ([Under each answer](#under-each-answer)).
+4. **The backend estimates energy when the dashboard is read,** from each answer's stored token counts and the factors loaded into the `app` database. The factors never enter the repository (see [Factor terms](#factor-terms)). An answer's own estimate is computed the same way as it ends ([Under each answer](#under-each-answer)); neither is stored.
 5. **The dashboard shows accuracy beside energy,** never energy alone: a lower energy figure is never shown without the quality it came with. It shows the latest comparison only; history comes later. It is public (see [Deployment Plan](deployment.md#access)). Dollars are not shown.
 6. **Evaluation runs are started by hand,** from a team machine, and post their check results to the backend; they do not run on every merge.
 7. **The local configuration is out of scope** for now. Measuring it needs `powermetrics`, which needs sudo, through a separate privileged sampler that joins its samples to requests by time.
@@ -28,7 +28,7 @@ SAIG sent the factors by email on November 24, 2026, on these terms:
 
 This repository is public, so **the factors never enter it**: not in config, code, tests, docs or commit messages. The factor file is kept in `energy/ingest/private/`, which git ignores, on the machine that loads it; `energy/ingest/` loads it into the `app` database, which is not public (see [Step 2](#step-2-factors-in-the-app-database)).
 
-**What is published.** The owner decided on November 25, 2026, that an estimate under each answer does not publish the factors: SAIG's terms forbid publishing the underlying data, the factors themselves, and an answer's estimate mixes uncached input, cache reads, cache writes and output, summed over the steps of the agent loop. The factors are never shown, served or logged, by the backend or the browser app; only estimates computed from them are.
+**What is published.** The owner decided on November 25, 2026, that an estimate under each answer does not publish the factors: SAIG's terms forbid publishing the underlying data, the factors themselves, and an answer's estimate mixes uncached input, cache reads, cache writes and output, summed over the steps of the agent loop. The factors are never shown, served or logged, by the backend or the browser app; only estimates computed from them are. SAIG confirmed on November 28, 2026, that an answer's token counts may be visible beside its estimate (the stream's `Complete` carries both, so the factors could be worked out from them), provided the factors themselves are never displayed in the interface.
 
 **The data provenance rule, applied with an exception.** The factors come from a private file sent by email, which code cannot fetch and the repository cannot hold. They are loaded by checked-in code, which validates every row, and each row records the file's SHA-256, how it was received and the loader's commit, so a stored factor names the file it came from. They are not archived, recorded in a load manifest or typed by a dbt model, as other sources are: the file is a few rows the team transcribed from an email, and its copy in `energy/ingest/private/` is the record. Recorded as an exception to the rule, with the owner's sign-off, November 24, 2026, and narrowed to this on November 27, 2026.
 
@@ -258,8 +258,10 @@ A comparison of 77 questions asked once of two configurations is one comparison 
 - declares a question set, question or check twice;
 - has an answer to a question or check it does not declare, a check run twice on one answer, or more attempts at a question than its repeat count;
 - marks an answer passed that failed a check, or an error without saying what it was;
-- names a request twice, a request `app.requests` did not record, one answered by another configuration, or one asked outside an evaluation run;
+- names a request twice, one answered by another configuration, or one asked outside an evaluation run;
 - spreads one configuration's requests over several evaluation runs, or shares a run between configurations.
+
+A request `app.requests` has no record of, because its trace write failed, is not a problem: its answer is stored without a request, as an answer whose stream ended before `Complete` is, so it counts toward accuracy and has no energy estimate, and the `201` lists it in `unrecordedRequests`, which the evaluation prints (November 28, 2026).
 
 Posting is idempotent: the first post of a comparison ID writes it and answers `201`; a later post of the same ID writes nothing and answers `201` the same way, so a retried post is always safe. The first post's rows stand, even if a later one differs. Caddy does not route the path on the deployed hostname, so it is reachable only from a team machine's backend; the shared `app` database carries the result to the deployed dashboard (see [Deployment Plan](deployment.md#decisions)).
 
@@ -272,70 +274,43 @@ Posting is idempotent: the first post of a comparison ID writes it and answers `
 
 ### Step 5. The dashboard tab
 
-The dashboard is a second page of the browser app.
+The dashboard is a second page of the browser app, at `/dashboard`.
 
-**Revised November 27, 2026, by the owner, after the first version:** the dashboard explains nothing in prose; its labels and charts carry it. No interpretive sentences, no confidence intervals, no date-and-scope line, no method paragraphs, and no tables beneath the energy and checks charts. What stays: the warning alerts, which show only when something is wrong, and the CLEER and CAIEC attribution SAIG's terms require. This supersedes the Wilson interval, the headline sentences, the method notes and the tables described below.
+**Rebuilt November 28, 2026, from the owner's mockups,** replacing the first version of November 27 (its accuracy, checks and energy charts, their tables and its prose):
 
-**First version built November 27, 2026,** for review: `GET …/latest` (`backend/src/evaluation/Latest.ts`, without energy), and the page in `browser-app/src/dashboard/` with the headline cards, the accuracy and checks charts and their tables, the questions table, the conditions and the notes on how the results were made. Energy shows as not estimated until Step 3.
+- **The backend computes every figure; the browser only displays them.** Every calculation the page shows (means, energy per correct answer, changes and their ranges, the accuracy verdict, the monthly saving, the conditions, the warnings, each question's verdict, energy and failure wording, the filters' counts) is domain logic, which any other client, such as the evaluation's terminal summary, would otherwise repeat; the browser formats numbers as text, picks colours and lays the page out. This follows Fowler's test for [separated presentation](https://www.martinfowler.com/eaaDev/SeparatedPresentation.html) (logic another interface would duplicate belongs in the domain) and a backend shaped to its one UI ([Backends for Frontends](https://samnewman.io/patterns/architectural/bff/), [Server Informed UI](https://max.engineer/server-informed-ui)). It replaces the earlier rule that the response carried counts and the browser computed rates.
+- **Mean, not median,** per answer; energy per correct answer is all of a run's energy over the answers that passed every check.
+- **No error warning:** a run's errors are a row of the side-by-side table. The other warnings (prompt versions that differ, a run not estimated, answers without the cache split) still show, since each means the comparison is not quite like for like.
 
-**The page's address is `/dashboard`,** so the [Bypass application](deployment.md#access) can open it to everyone. The app has no router, and two pages do not need one: `main.tsx` renders the question page or the dashboard from `window.location.pathname`, and each page links to the other with a plain link, which loads the page. Vite's development server and Caddy both answer `/dashboard` with `index.html`. The Bypass application covers `/dashboard`, the built app's `/assets/*` and `GET /api/v1/evaluation-comparisons/latest`.
+**The page,** top to bottom:
 
-**The read endpoint,** `GET /api/v1/evaluation-comparisons/latest`, is public and returns the latest comparison as `LatestComparison` (`protocol/src/EvaluationsApi.ts`), or null when none has been posted. It sends counts and energy aggregates, never rates: the backend tallies Step 4's rows and estimates each run's energy (Step 3), and the browser app computes each rate and its interval, in pure functions with their own tests.
+1. **Header:** a green leaf and "PolicyHuis" linking to the question page, the title "Model Energy Usage" in Archivo Black (self-hosted from `@fontsource/archivo-black`, SIL Open Font License), a line under it with the run's date, the number of questions and "Estimated, not metered", a **Method** text button, and a green "Ask a question" button back to asking.
+2. **Three cards**, comparing `energy.yaml`'s `comparison.candidate` (`open_cloud`) with its `baseline` (`frontier`):
+   - energy per correct answer: the candidate's change, such as "−59%", with its range from the factors' ±1 SD;
+   - passed every check: both pass rates, with "Statistically tied" when Newcombe's 95% interval for their difference (hybrid score, from each rate's Wilson interval) includes zero, or which model is ahead; it treats the runs as independent samples, the more cautious choice for runs over the same questions;
+   - saved per month: the difference in mean energy per answer times 1K, 10K, 100K or 1M answers (`energy.yaml`'s `monthlyAnswers`, a toggle), in Wh, kWh or MWh and in phone charges, at 19 Wh per charge from the [EPA's equivalencies calculator](https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references) (`energy.yaml`'s `phoneCharge`, with its source).
+3. **Side by side:** a table with a column per run and a Δ column: energy per correct answer (with its range, and a bar), the total over the run, passed every check (with Δ "Tied" or who is ahead), errors, tokens per answer relative to the candidate, and the share of input read from a cache.
+4. **Energy per answer:** a histogram, the runs' bars side by side in bins every run shares.
+5. **Question by question,** collapsed until opened (Step 6).
+6. **Attribution:** "Energy estimated with CLEER-Text-0926 and CAIEC-0926, Sustainable AI Group", visible on the page, since SAIG's terms ask that every result reference them; the Method dialog says more.
 
-| Part | Holds |
-|---|---|
-| The comparison | Its start, the evaluation code's commit, how many times each question was asked, its question sets (prefix, city, question count), and each check's name, label and description |
-| Each run | Its configuration, label, model ID and evaluation run ID; the prompt versions and model settings its requests recorded; its answers, how many passed every check and how many ended in an error; each check's passes out of the answers it applied to; and its energy, or null when not estimated |
-| A run's energy | Facility watt-hours: the median per answer with its quartiles and its value at the factors' ±1 SD, the total over the run, and the total per passing answer (null when none passed); how many answers were estimated and how many lacked the cache split; the CLEER release and model, the CAIEC version and the cache-read ratio |
-| Each question | Its ID, set, type and text, and for each run how many times it was asked, passed and ended in an error, and which checks failed |
+The **Method** dialog holds the method in a few sentences (factors, facility multipliers, cache-read ratio, ranges, energy per correct answer, the monthly saving and its phone-charge source), the accuracy test, the checks with their descriptions, and the conditions table (model, prompt version and model settings per run, from their requests).
 
-**What counts.** An answer passes when it passes every check. An answer that ended in an error (a stream without `Complete`, or a server unavailable) is not a pass and counts in the pass rate's denominator: a configuration that errs is not shown as more accurate for it. The pass rate's 95% interval is Wilson's, since 77 questions cannot separate pass rates a few points apart. With a question asked several times, pass rates are over answers, and a question's row says how many of its answers passed.
+**Colours:** the candidate in deep green (`#136b5d`), the baseline in neutral grey (`#8a8f8c`), as the mockup draws them. The grey fails the palette validator's chroma check by design, since the baseline is meant to recede; the two pass its colour-blind (ΔE 14.5) and normal-vision separation and contrast checks.
 
-**The page,** top to bottom, with the configurations as columns throughout, so a comparison of one configuration or three renders the same way:
+**The read endpoint,** `GET /api/v1/evaluation-comparisons/latest`, public, returns `LatestComparison` (`protocol/src/EvaluationsApi.ts`), assembled in `backend/src/evaluation/Latest.ts` with the computations in `Figures.ts`. The [Bypass application](deployment.md#access) covers `/dashboard`, the built app's `/assets/*`, and the two read endpoints, `GET /api/v1/evaluation-comparisons/latest` and `GET /api/v1/evaluation-comparisons/*/questions/*`.
 
-1. **Heading:** "How the models compare", the comparison's date, and what was asked ("77 San Francisco questions, asked once of each configuration"), with a link back to asking.
-2. **Warnings,** each an alert, when they apply: the runs' requests recorded different prompt versions; answers ended in an error (how many, per configuration); a run has no energy estimate.
-3. **Results:** one row each for
-   - passed every check: "74 of 77 (96%)", with the interval ("89–99%") drawn as a bar on a shared 0–100% scale;
-   - energy per answer: the median, with the quartiles beneath and the ±1 SD range, or "measured, no deviation";
-   - energy over the run;
-   - energy per passing answer.
-
-   Energy is in watt-hours, two decimals per answer and one over the run; a run without an estimate says "Not estimated" in its energy rows. Each configuration's heading names its model and the CLEER model its energy figures use ("claude-opus-5-5, using CLEER's claude-5-opus"), so a stand-in shows; the method notes say which CLEER release lacks which model.
-4. **Checks:** one row per check, its label with its description on hover, and each configuration's passes out of the answers the check applied to, such as "70 of 77". A check that applied to none of a configuration's answers shows a dash.
-5. **Questions:** one row per question: its ID, its text, and for each configuration "Passed", "Failed" with the failed checks' labels, "Error", or "2 of 3 passed". The rows where the configurations' results differ come first, under a count ("The configurations differ on 5 questions"), then the rest by ID.
-6. **Conditions:** for each configuration, its model ID, prompt version and model settings as its requests recorded them, and its CLEER model; a row whose values differ between configurations is marked. The narrative of [What the comparison compares](#what-the-comparison-compares) is linked rather than repeated.
-7. **How the energy is estimated:** the method in a few sentences, the cache-read ratio, the facility multipliers and their sensitivity ranges, what is not counted (from [What an estimate covers](#what-an-estimate-covers)), how many answers lacked the cache split, and a link to this plan. The text is static in the browser app; the values come from the response.
-8. **Attribution:** "Energy factors: CLEER-Text-0926, Sustainable AI Group. Facility method: CAIEC-0926, Sustainable AI Group.", with the release and version from the response and links to SAIG.
-
-**Other states:** while loading, the sections' outlines; when the request fails, an alert with a retry; with no comparison yet, "No evaluation has been posted yet."
-
-**Charts,** with MUI X Charts (`@mui/x-charts`, whose 9.x releases support MUI 9), for readers who are not technical; every chart has the table it summarizes beneath it, so no figure is only in a chart:
-
-- **Headline cards** at the top of Results, one per configuration, in plain words: "Answered 74 of 77 questions correctly" and "About 0.30 Wh per answer", with one sentence comparing them, such as "used about 40% less energy per answer, with accuracy the same within the margin of error". The sentence calls a difference in pass rate a difference only when the Wilson intervals do not overlap.
-- **Accuracy and energy, side by side:** two aligned horizontal bar charts, the share of answers that passed every check and the median energy per answer, one bar per configuration. The pass rate's interval is drawn on its bar if MUI X Charts' free package draws error bars, and written beside it otherwise ("between 89% and 99%"); this is checked when the chart is built.
-- **Checks:** a grouped bar chart of each check's pass rate, one bar per configuration.
-- **Energy per answer:** a histogram per configuration, which shows the few long answers that make the total differ from the median.
-
-A comparison to an everyday amount of energy (a light bulb for some minutes) is not shown unless it is computed from a published, cited figure.
-
-**Tests:** the Wilson interval against published values; the question order; which settings differ; which warnings apply; and, rendered with `react-dom/server`, a comparison without energy, one with a single configuration, and the empty state.
+**Tests:** the figures (Wilson against Newcombe's published interval for 81 of 263, the accuracy verdict, changes and their ranges, verdicts, conditions, failure wording); the endpoint's response from stored rows; the browser's formatting; and, rendered with `react-dom/server`, the page with and without a baseline, with warnings, and an opened question's answers.
 
 ### Step 6. Each question's answers, side by side
 
-After the dashboard of Step 5 is built. Each row of the questions table links to a page comparing that question's answers across configurations.
+**Built November 28, 2026,** as a section of the dashboard rather than a page of its own: "Question by question", collapsed under a Show button.
 
-- **The page's address** is `/dashboard/questions/<question ID>`, such as `/dashboard/questions/sf-rent-14`, so a comparison can be shared. `main.tsx` matches it beside `/dashboard`, and the Bypass application covers it.
-- **The page:** the question, then one column per configuration, each with:
-  - the answer, rendered with the question page's `Answer` and `Sources` components, citations included;
-  - the lookups it made, as `Lookups` shows them;
-  - each check that ran, passed or failed, with its reason;
-  - its token counts and estimated energy (Step 3's `estimateAnswer`), which beside the other configuration's answer to the same question has something to be compared with.
-
-  With a question asked several times, a selector picks the attempt.
-- **The endpoint,** `GET /api/v1/evaluation-comparisons/latest/questions/{questionId}`, public: for each configuration and attempt, the answer's outcome and check results from Step 4's tables, and its text, lookups, citations and token counts from `app.requests` and `app.tool_calls` through `request_id`. Citations are read from each lookup's stored result with the code the agent loop uses (`readCitations`), keeping the fullest quote under each citation ID, as the stream does. Nothing new is stored.
-- **Only evaluation answers are served.** The endpoint reads only requests that an `evaluation_answers` row names, never a user's question; a test asks for a question whose text a user also asked and gets only the evaluation's answer.
-- **Tests:** the endpoint's assembly of an answer from stored rows, an answer with no request (an error), and the page rendered with one configuration's answer missing.
+- **Filters,** each with its count from the backend: the questions whose verdicts differ between the runs (the default), those each run failed, those with an error, and all.
+- **Each row:** the question and its ID, and for each run its verdict (passed, failed, no answer (error), or "Passed 2 of 3" over several attempts), its mean energy, and what its failed checks found, worded as failures.
+- **Opening a row** fetches `GET /api/v1/evaluation-comparisons/{comparisonId}/questions/{questionId}` (public), and shows each run's answer side by side: its text and sources, rendered with the question page's `Answer` and `Sources` components, its error if it had no answer, and each check that ran, worded for its outcome, with a failed check's reason (such as "Missing: 1.6%"). The backend reads the answer's text from `app.requests` and its citations from its successful lookups in `app.tool_calls` with the agent loop's `readCitations`, keeping the fuller quote under each citation ID as the stream does; it reads only requests an `evaluation_answers` row names, never a user's question. Nothing new is stored.
+- **Check wording:** each check has a `label` for an answer that passed it ("Gave the right facts") and a `failedLabel` for one that failed it ("Missed a fact it needed"), in the evaluation's `CHECK_DEFINITIONS`, posted with each comparison and stored in `app.evaluation_checks.failed_label` (migration `0004`, nullable). A comparison posted before then shows "Did not pass: " and the label.
+- **Not built:** the lookups each answer made, as the question page's `Lookups` shows them, and token counts per answer.
 
 ### Step 7. Pooling comparisons asked under the same conditions
 
@@ -361,7 +336,15 @@ Not scheduled; discussed November 28, 2026. The dashboard shows only the latest 
 
 ## Under each answer
 
-An estimate under each answer is allowed by the [factor terms](#factor-terms) as the owner reads them, and comes later: on its own, one answer's watt-hours has little to compare it with. When it comes, `Complete` gains the answer's estimate from Step 3's `estimateAnswer`, and the browser app shows it beside the model that answered, linking to the dashboard.
+**Built November 28, 2026.** As a question ends, the backend's `EnergyEstimator` (`backend/src/energy/EnergyEstimator.ts`) estimates its energy from the tokens it used and the factors `energy.yaml` names for its configuration, with Step 3's `estimateAnswer` at the factors' mean, and `Complete` carries it as `energy`: `{ wh, cleerRelease, cleerModel, caiecVersion }`. The factors are read from `energy.cleer_factors` for each answer, as for the dashboard, and the estimate is not stored. `energy` is null for a configuration `energy.yaml` does not name (`local`), when its factors are not loaded, and when they cannot be read, which is logged without any value.
+
+In the footer under the answer, beside the chip naming the model, the browser app shows (`browser-app/src/components/AnswerFooter.tsx`):
+
+- the estimate, as "≈ 0.21 Wh · est." in a pale green pill with a lightning icon, which opens a card with the rest, on every answer that reaches `Complete`, whatever its outcome, since its tokens were spent; nothing for a stopped stream or an answer with no estimate;
+- the latest evaluation's mean answer from the same configuration, as "Average eval answer", from `GET …/latest`, when it has one, and a link to the dashboard; the deployed app offers only `open_cloud`, so this is what an answer is compared with;
+- the attribution SAIG's terms require: the release, the CLEER model the answer was estimated as (so `frontier`'s stand-in shows) and the CAIEC version, with SAIG's name.
+
+The mean alone, with no range: DeepSeek's factors have none, and the ranges are on the dashboard.
 
 ## What the comparison compares
 
@@ -389,7 +372,7 @@ Add to [Ubiquitous Language](../ubiquitous-language.md) when built:
 
 ## Open questions
 
-1. **Sharing with SAIG:** SAIG asked to see the results; show them the estimate under each answer as well as the aggregates, and ask whether the factors can be reached through the CLEER Feed API, which would replace the private file.
+1. **Sharing with SAIG:** SAIG asked to see the results, and approved the estimate under each answer on November 28, 2026; open is whether the factors can be reached through the CLEER Feed API, which would replace the private file.
 2. **Prompt caching:** on for both configurations since November 27, 2026, as each would be deployed; open is whether to send a `session_id` per question to OpenRouter, so its sticky routing applies from the first step.
 3. **The range:** whether to fold the facility multipliers' sensitivity range into the dashboard's ranges, which would give DeepSeek a range too.
 4. **Opus 5.5:** replace the stand-in when CLEER's December release adds it, and re-estimate the latest comparison.

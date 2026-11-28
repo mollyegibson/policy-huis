@@ -13,6 +13,7 @@ import { ApiLive } from "../src/api/ApiLive.ts"
 import type { AgentConfigFile } from "../src/config/AgentConfig.ts"
 import { AgentConfig } from "../src/config/AgentConfig.ts"
 import type { ServerEntry } from "../src/config/ServerDirectory.ts"
+import { EnergyEstimator } from "../src/energy/EnergyEstimator.ts"
 import { ComparisonStore } from "../src/evaluation/ComparisonStore.ts"
 import { SystemPrompt } from "../src/loop/SystemPrompt.ts"
 import type { AvailableModel } from "../src/model/ModelLayer.ts"
@@ -67,7 +68,9 @@ const CONFIG: AgentConfigFile = {
     reconnectMaxDelay: Duration.millis(200)
   },
   trace: {
-    writeTimeout: Duration.seconds(5)
+    writeTimeout: Duration.seconds(5),
+    writeRetries: 0,
+    writeRetryBaseDelay: Duration.millis(10)
   },
   api: { keepaliveInterval: Duration.millis(300) },
   prompt: { file: "unused", version: "test" }
@@ -132,9 +135,23 @@ const apiLayer = (
         store,
         Layer.succeed(ComparisonStore, {
           record: () => Effect.die("not asked in these tests"),
-          latest: () => Effect.die("not asked in these tests")
+          latest: () => Effect.die("not asked in these tests"),
+          question: () => Effect.die("not asked in these tests")
         }),
         connections,
+        Layer.succeed(EnergyEstimator, {
+          estimate: (configuration, usage) =>
+            Effect.succeed(
+              configuration === "local"
+                ? {
+                    wh: (usage.inputTokens + usage.outputTokens) / 1000,
+                    cleerRelease: "TEST-RELEASE",
+                    cleerModel: "test-cleer-model",
+                    caiecVersion: "TEST-METHOD"
+                  }
+                : null
+            )
+        }),
         Layer.succeed(AgentConfig, CONFIG),
         Layer.succeed(SystemPrompt, { text: "You answer housing questions.", version: "test" })
       )
@@ -358,7 +375,7 @@ describe("POST /api/v1/questions", () => {
   )
 
   it.live(
-    "answers with the configuration a question names, and says which in Complete and the trace",
+    "answers with the configuration a question names, and says which in Complete, with its energy, and the trace",
     () =>
       Effect.gen(function* () {
         const server = yield* startTestServer(0)
@@ -369,9 +386,10 @@ describe("POST /api/v1/questions", () => {
           return { complete: events.at(-1), trace }
         }).pipe(Effect.provide(apiLayer(answerScript, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
 
-        expect(complete?._tag === "Complete" ? [complete.model, complete.usage] : null).toEqual([
+        expect(complete?._tag === "Complete" ? [complete.model, complete.usage, complete.energy] : null).toEqual([
           { configuration: "local", modelId: "test-local" },
-          { inputTokens: 130, outputTokens: 15, cacheReadTokens: 40, cacheWriteTokens: null, reasoningTokens: 2 }
+          { inputTokens: 130, outputTokens: 15, cacheReadTokens: 40, cacheWriteTokens: null, reasoningTokens: 2 },
+          { wh: 0.145, cleerRelease: "TEST-RELEASE", cleerModel: "test-cleer-model", caiecVersion: "TEST-METHOD" }
         ])
         expect(trace === undefined ? null : [trace.modelConfig, trace.modelId, trace.evaluationRunId]).toEqual([
           "local",

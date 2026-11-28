@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto"
 
-import { asc, desc, eq, inArray } from "drizzle-orm"
+import { and, asc, desc, eq, inArray } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { Context, DateTime, Effect, Layer, Redacted, Schema } from "effect"
 import pg from "pg"
 
-import type { LatestComparison, PostedComparison } from "@policyhuis/protocol/EvaluationsApi"
+import type { LatestComparison, PostedComparison, QuestionDetail } from "@policyhuis/protocol/EvaluationsApi"
 import { AnswerOutcome } from "@policyhuis/protocol/EvaluationsApi"
 
 import { AgentConfig } from "../config/AgentConfig.ts"
@@ -18,12 +18,14 @@ import {
   evaluationComparisons,
   evaluationQuestions,
   evaluationQuestionSets,
-  requests
+  requests,
+  toolCalls
 } from "../db/schema.ts"
 import { FactorStore } from "../energy/FactorStore.ts"
-import { comparisonProblems, numberAttempts, requestProblems } from "./Comparison.ts"
+import { comparisonProblems, numberAttempts, requestProblems, unrecordedRequests } from "./Comparison.ts"
 import type { ConfigurationInfo } from "./Latest.ts"
 import { assembleLatest } from "./Latest.ts"
+import { assembleQuestion } from "./QuestionAnswers.ts"
 
 /** A posted comparison that contradicts itself or `app`; `problems` says how, and nothing was written. */
 export class ComparisonRejected extends Schema.TaggedError<ComparisonRejected>()("ComparisonRejected", {
@@ -38,10 +40,22 @@ export class ComparisonReadFailed extends Schema.TaggedError<ComparisonReadFaile
   message: Schema.String
 }) {}
 
+/** The comparison is not stored, or did not ask the question. */
+export class QuestionNotStored extends Schema.TaggedError<QuestionNotStored>()("QuestionNotStored", {
+  comparisonId: Schema.String,
+  questionId: Schema.String
+}) {}
+
 const decodeOutcome = Schema.decodeUnknownSync(AnswerOutcome)
 
-/** How a post ended: `written`, or `existing` when a comparison with its ID was already stored and nothing changed. */
-export type Recorded = "written" | "existing"
+/**
+ * How a post ended: `written`, or `existing` when a comparison with its ID was already stored and nothing changed,
+ * with the posted request IDs the backend has no record of, whose answers are stored without them.
+ */
+export interface Recorded {
+  readonly status: "written" | "existing"
+  readonly unrecordedRequests: ReadonlyArray<string>
+}
 
 export class ComparisonStore extends Context.Service<
   ComparisonStore,
@@ -49,6 +63,11 @@ export class ComparisonStore extends Context.Service<
     readonly record: (posted: PostedComparison) => Effect.Effect<Recorded, ComparisonRejected | ComparisonWriteFailed>
     /** The comparison that started last, as the dashboard reads it, or null when none is stored. */
     readonly latest: () => Effect.Effect<LatestComparison | null, ComparisonReadFailed>
+    /** One question's answers in a comparison, in full. */
+    readonly question: (
+      comparisonId: string,
+      questionId: string
+    ) => Effect.Effect<QuestionDetail, QuestionNotStored | ComparisonReadFailed>
   }
 >()("backend/ComparisonStore") {
   /**
@@ -96,7 +115,16 @@ export class ComparisonStore extends Context.Service<
                 )
           const against = requestProblems(posted.answers, recorded)
           if (against.length > 0) return yield* new ComparisonRejected({ problems: against })
-          return yield* attempt(() => db.transaction((tx) => insertComparison(tx, posted)))
+          const unrecorded = unrecordedRequests(posted.answers, recorded)
+          const missing = new Set(unrecorded)
+          const storable: PostedComparison = {
+            ...posted,
+            answers: posted.answers.map((answer) =>
+              answer.requestId !== null && missing.has(answer.requestId) ? { ...answer, requestId: null } : answer
+            )
+          }
+          const status = yield* attempt(() => db.transaction((tx) => insertComparison(tx, storable)))
+          return { status, unrecordedRequests: unrecorded }
         }),
         latest: Effect.fn("ComparisonStore.latest")(
           function* () {
@@ -106,7 +134,18 @@ export class ComparisonStore extends Context.Service<
             return assembleLatest(stored, info, { config: energyConfig, factors })
           },
           Effect.mapError((error) => new ComparisonReadFailed({ message: String(error) }))
-        )
+        ),
+        question: Effect.fn("ComparisonStore.question")(function* (comparisonId: string, questionId: string) {
+          const stored = yield* Effect.tryPromise({
+            try: () => readQuestion(db, comparisonId, questionId),
+            catch: (error) => new ComparisonReadFailed({ message: String(error) })
+          })
+          if (stored === null) return yield* new QuestionNotStored({ comparisonId, questionId })
+          const factors = yield* factorStore
+            .factorsFor(Object.values(energyConfig.configurations))
+            .pipe(Effect.mapError((error) => new ComparisonReadFailed({ message: error.message })))
+          return assembleQuestion(stored, info, { config: energyConfig, factors })
+        })
       }
     })
   )
@@ -118,7 +157,7 @@ type Transaction = Parameters<Parameters<ReturnType<typeof drizzle>["transaction
  * Inserts the comparison and everything in it, unless a comparison with its ID is already stored, in which case it
  * inserts nothing.
  */
-const insertComparison = async (tx: Transaction, posted: PostedComparison): Promise<Recorded> => {
+const insertComparison = async (tx: Transaction, posted: PostedComparison): Promise<Recorded["status"]> => {
   const comparisonId = posted.comparisonId
   const inserted = await tx
     .insert(evaluationComparisons)
@@ -151,6 +190,7 @@ const insertComparison = async (tx: Transaction, posted: PostedComparison): Prom
         comparisonId,
         checkName: check.name,
         label: check.label,
+        failedLabel: check.failedLabel,
         description: check.description
       }))
     )
@@ -194,12 +234,7 @@ const readLatest = async (db: Database) => {
     .limit(1)
   if (comparison === undefined) return null
   const id = comparison.comparisonId
-  const [sets, questions, checks, answers, checkResults] = await Promise.all([
-    db
-      .select({ prefix: evaluationQuestionSets.prefix, city: evaluationQuestionSets.city })
-      .from(evaluationQuestionSets)
-      .where(eq(evaluationQuestionSets.comparisonId, id))
-      .orderBy(asc(evaluationQuestionSets.prefix)),
+  const [questions, checks, answers, checkResults] = await Promise.all([
     db
       .select({
         questionId: evaluationQuestions.questionId,
@@ -210,21 +245,13 @@ const readLatest = async (db: Database) => {
       .from(evaluationQuestions)
       .where(eq(evaluationQuestions.comparisonId, id))
       .orderBy(asc(evaluationQuestions.setPrefix), asc(evaluationQuestions.questionId)),
-    db
-      .select({
-        checkName: evaluationChecks.checkName,
-        label: evaluationChecks.label,
-        description: evaluationChecks.description
-      })
-      .from(evaluationChecks)
-      .where(eq(evaluationChecks.comparisonId, id)),
+    checksOf(db, id),
     db
       .select({
         answerId: evaluationAnswers.answerId,
         configuration: evaluationAnswers.configuration,
         questionId: evaluationAnswers.questionId,
         outcome: evaluationAnswers.outcome,
-        evaluationRunId: requests.evaluationRunId,
         modelId: requests.modelId,
         promptVersion: requests.promptVersion,
         modelSettings: requests.modelSettings,
@@ -247,10 +274,82 @@ const readLatest = async (db: Database) => {
   ])
   return {
     comparison,
-    sets,
     questions,
     checks,
     answers: answers.map((answer) => ({ ...answer, outcome: decodeOutcome(answer.outcome) })),
     checkResults
+  }
+}
+
+/** A comparison's check definitions. */
+const checksOf = (db: Database, comparisonId: string) =>
+  db
+    .select({
+      checkName: evaluationChecks.checkName,
+      label: evaluationChecks.label,
+      failedLabel: evaluationChecks.failedLabel,
+      description: evaluationChecks.description
+    })
+    .from(evaluationChecks)
+    .where(eq(evaluationChecks.comparisonId, comparisonId))
+
+/**
+ * The rows of one question in a comparison: its answers with their requests' text and token counts, their check
+ * results, and their requests' successful lookups; null when the comparison did not ask it. Only requests an
+ * evaluation answer names are read.
+ */
+const readQuestion = async (db: Database, comparisonId: string, questionId: string) => {
+  const [question] = await db
+    .select({ questionId: evaluationQuestions.questionId, question: evaluationQuestions.question })
+    .from(evaluationQuestions)
+    .where(and(eq(evaluationQuestions.comparisonId, comparisonId), eq(evaluationQuestions.questionId, questionId)))
+  if (question === undefined) return null
+  const [checks, answers] = await Promise.all([
+    checksOf(db, comparisonId),
+    db
+      .select({
+        answerId: evaluationAnswers.answerId,
+        configuration: evaluationAnswers.configuration,
+        attempt: evaluationAnswers.attempt,
+        outcome: evaluationAnswers.outcome,
+        error: evaluationAnswers.error,
+        requestId: evaluationAnswers.requestId,
+        answerText: requests.answerText,
+        inputTokens: requests.inputTokens,
+        outputTokens: requests.outputTokens,
+        cacheReadTokens: requests.cacheReadTokens
+      })
+      .from(evaluationAnswers)
+      .leftJoin(requests, eq(requests.requestId, evaluationAnswers.requestId))
+      .where(and(eq(evaluationAnswers.comparisonId, comparisonId), eq(evaluationAnswers.questionId, questionId)))
+  ])
+  const answerIds = answers.map((answer) => answer.answerId)
+  const requestIds = answers.flatMap((answer) => (answer.requestId === null ? [] : [answer.requestId]))
+  const [checkResults, lookups] = await Promise.all([
+    answerIds.length === 0
+      ? []
+      : db
+          .select({
+            answerId: evaluationCheckResults.answerId,
+            checkName: evaluationCheckResults.checkName,
+            pass: evaluationCheckResults.pass,
+            reason: evaluationCheckResults.reason
+          })
+          .from(evaluationCheckResults)
+          .where(inArray(evaluationCheckResults.answerId, answerIds)),
+    requestIds.length === 0
+      ? []
+      : db
+          .select({ requestId: toolCalls.requestId, result: toolCalls.result })
+          .from(toolCalls)
+          .where(and(inArray(toolCalls.requestId, requestIds), eq(toolCalls.outcome, "success")))
+          .orderBy(asc(toolCalls.step))
+  ])
+  return {
+    ...question,
+    checks,
+    answers: answers.map((answer) => ({ ...answer, outcome: decodeOutcome(answer.outcome) })),
+    checkResults,
+    lookups
   }
 }

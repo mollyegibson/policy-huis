@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { parse } from "yaml"
 
 import { AGENT_CONFIG_FILE, AgentConfig, AgentConfigFile, loadAgentConfig } from "../src/config/AgentConfig.ts"
+import { ENERGY_CONFIG_FILE, loadEnergyConfig } from "../src/config/EnergyConfig.ts"
 import { ConfigFileError, decodeConfig } from "@policyhuis/node-config"
 import {
   enabledServers,
@@ -55,6 +56,8 @@ api:
   keepaliveInterval: 15 seconds
 trace:
   writeTimeout: 5 seconds
+  writeRetries: 3
+  writeRetryBaseDelay: 2 seconds
 prompt:
   file: prompts/system.v1.md
   version: v1
@@ -143,6 +146,16 @@ describe("agent.yaml", () => {
       ).toContain("Expected a duration above zero")
       expect(yield* failureMessage(agent(AGENT_YAML.replace("  maxSteps: 4\n", "")))).toContain("maxSteps")
     })
+  )
+})
+
+describe("checked-in energy.yaml", () => {
+  it.effect("decodes, naming a source for each cloud configuration", () =>
+    Effect.gen(function* () {
+      const config = yield* loadEnergyConfig(ENERGY_CONFIG_FILE)
+      expect(Object.keys(config.configurations).sort()).toEqual(["frontier", "open_cloud"])
+      expect(config.phoneCharge.wh).toBeGreaterThan(0)
+    }).pipe(Effect.provide(NodeServices.layer))
   )
 })
 

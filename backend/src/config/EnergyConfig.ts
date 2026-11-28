@@ -22,11 +22,20 @@ export const EnergySource = Schema.Struct({
 export type EnergySource = typeof EnergySource.Type
 
 /**
- * `backend/config/energy.yaml`: the cache-read ratio, CAIEC's facility multipliers, and each configuration's CLEER
- * release and model. A configuration it does not list is not estimated. The factors themselves are never here.
+ * `backend/config/energy.yaml`: the cache-read ratio, CAIEC's facility multipliers, each configuration's CLEER
+ * release and model, which configuration the dashboard compares with which, the monthly volumes it projects to, and
+ * the energy of one smartphone charge it expresses energy in. A configuration it does not list is not estimated. The
+ * factors themselves are never here.
  */
 export const EnergyConfigFile = Schema.Struct({
   cacheReadRatio: Ratio,
+  comparison: Schema.Struct({ candidate: Schema.NonEmptyString, baseline: Schema.NonEmptyString }),
+  monthlyAnswers: Schema.Array(Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)))),
+  phoneCharge: Schema.Struct({
+    wh: Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0, { message: "Expected above 0" }))),
+    source: Schema.NonEmptyString,
+    url: Schema.NonEmptyString
+  }),
   facility: Schema.Struct({
     method: Schema.NonEmptyString,
     hostUplift: Multiplier,

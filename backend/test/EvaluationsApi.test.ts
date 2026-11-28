@@ -57,7 +57,7 @@ const query = (url: string, text: string) =>
     (client) => Effect.promise(() => client.end())
   )
 
-/** Synthetic settings; the trace store reads only `trace.writeTimeout`. */
+/** Synthetic settings; the trace store reads only `trace`. */
 const CONFIG: AgentConfigFile = {
   model: {
     default: "open_cloud",
@@ -89,13 +89,16 @@ const CONFIG: AgentConfigFile = {
     reconnectMaxDelay: Duration.millis(10)
   },
   api: { keepaliveInterval: Duration.seconds(1) },
-  trace: { writeTimeout: Duration.seconds(5) },
+  trace: { writeTimeout: Duration.seconds(5), writeRetries: 0, writeRetryBaseDelay: Duration.millis(10) },
   prompt: { file: "unused", version: "test" }
 }
 
 /** Synthetic energy settings: only `open_cloud` is estimated, with made-up factors, never CLEER's. */
 const ENERGY: EnergyConfigFile = {
   cacheReadRatio: 0.1,
+  comparison: { candidate: "open_cloud", baseline: "frontier" },
+  monthlyAnswers: [1000, 10000],
+  phoneCharge: { wh: 19, source: "Test source", url: "https://example.org" },
   facility: { method: "TEST-METHOD", hostUplift: 2, idleCapacity: 1, powerUsageEffectiveness: 1 },
   configurations: { open_cloud: { release: "TEST-01", cleerModel: "model-a" } }
 }
@@ -173,6 +176,13 @@ const latest = (url: string) =>
     return yield* client.evaluations.latest()
   }).pipe(Effect.provide(backend(url)))
 
+/** One question's answers in a comparison, as the dashboard reads them when a row is opened. */
+const question = (url: string, comparisonId: string, questionId: string) =>
+  Effect.gen(function* () {
+    const client = yield* HttpApiClient.make(PolicyHuisApi)
+    return yield* client.evaluations.question({ params: { comparisonId, questionId } })
+  }).pipe(Effect.provide(backend(url)))
+
 /** Posts `posted` as raw JSON, for the response's status. */
 const postStatus = (url: string, posted: PostedComparison) =>
   Effect.gen(function* () {
@@ -230,7 +240,7 @@ layer(Database.layer, { timeout: 120_000 })("POST /api/v1/evaluation-comparisons
             })
           ])
         )
-        expect(received).toEqual({ comparisonId: COMPARISON_ID })
+        expect(received).toEqual({ comparisonId: COMPARISON_ID, unrecordedRequests: [] })
         expect(yield* counts(url)).toEqual([{ comparisons: 1, questions: 2, checks: 2, answers: 3, results: 4 }])
         const failed = yield* query(
           url,
@@ -256,6 +266,29 @@ layer(Database.layer, { timeout: 120_000 })("POST /api/v1/evaluation-comparisons
         expect([again, different]).toEqual([first, first])
         expect(yield* query(url, "SELECT posted_at FROM app.evaluation_comparisons")).toEqual([before])
         expect(yield* counts(url)).toEqual([{ comparisons: 1, questions: 2, checks: 2, answers: 1, results: 2 }])
+      })
+    )
+
+    it.effect("stores an answer whose request the backend has no record of without it, and names the request", () =>
+      Effect.gen(function* () {
+        const url = yield* Database
+        yield* reset(url)
+        yield* recordRequest(url, OPEN_REQUEST, "open_cloud", OPEN_RUN)
+        const posted = comparison([
+          answer("open_cloud", { requestId: OPEN_REQUEST }),
+          answer("frontier", { requestId: FRONTIER_REQUEST })
+        ])
+        const received = yield* post(url, posted)
+        expect(received).toEqual({ comparisonId: COMPARISON_ID, unrecordedRequests: [FRONTIER_REQUEST] })
+        expect(yield* post(url, posted)).toEqual(received)
+        const stored = yield* query(
+          url,
+          "SELECT configuration, request_id::text AS request_id FROM app.evaluation_answers ORDER BY configuration"
+        )
+        expect(stored).toEqual([
+          { configuration: "frontier", request_id: null },
+          { configuration: "open_cloud", request_id: OPEN_REQUEST }
+        ])
       })
     )
   })
@@ -285,6 +318,7 @@ layer(Database.layer, { timeout: 120_000 })("POST /api/v1/evaluation-comparisons
         const url = yield* Database
         yield* reset(url)
         yield* recordRequest(url, OPEN_REQUEST, "open_cloud", null)
+        yield* recordRequest(url, FRONTIER_REQUEST, "open_cloud", OPEN_RUN)
         const refused = yield* post(
           url,
           comparison([
@@ -296,7 +330,7 @@ layer(Database.layer, { timeout: 120_000 })("POST /api/v1/evaluation-comparisons
         if (refused._tag !== "InvalidComparison") return
         expect(refused.problems).toEqual([
           `Request ${OPEN_REQUEST} was not part of an evaluation run`,
-          `Request ${FRONTIER_REQUEST} was not recorded by the backend`
+          `Request ${FRONTIER_REQUEST} was answered by open_cloud, not frontier`
         ])
         expect(yield* counts(url)).toEqual([{ comparisons: 0, questions: 0, checks: 0, answers: 0, results: 0 }])
       })
@@ -347,61 +381,124 @@ layer(Database.layer, { timeout: 120_000 })("POST /api/v1/evaluation-comparisons
         )
         const read = yield* latest(url)
         expect(read?.comparisonId).toBe(COMPARISON_ID)
-        expect(read?.sets).toEqual([{ prefix: "sf", city: "San Francisco", questionCount: 2 }])
+        expect(read?.questionCount).toBe(2)
         expect(
-          read?.runs.map(({ configuration, label, modelId, evaluationRunId, answers, passed, errors, checks }) => ({
+          read?.runs.map(({ configuration, label, modelId, answers, passed, errors, passRate }) => ({
             configuration,
             label,
             modelId,
-            evaluationRunId,
             answers,
             passed,
             errors,
-            checks
+            passRate
           }))
         ).toEqual([
           {
             configuration: "open_cloud",
             label: "Test model",
             modelId: "open_cloud-model",
-            evaluationRunId: OPEN_RUN,
             answers: 1,
             passed: 1,
             errors: 0,
-            checks: [
-              { check: "completed", passed: 1, applied: 1 },
-              { check: "citesFigures", passed: 1, applied: 1 }
-            ]
+            passRate: 1
           },
           {
             configuration: "frontier",
             label: "frontier",
             modelId: "frontier-model",
-            evaluationRunId: FRONTIER_RUN,
             answers: 1,
             passed: 0,
             errors: 0,
-            checks: [
-              { check: "completed", passed: 1, applied: 1 },
-              { check: "citesFigures", passed: 0, applied: 1 }
-            ]
+            passRate: 0
           }
         ])
-        expect(read?.questions.find((question) => question.questionId === "sf-test-01")?.results).toEqual([
-          { configuration: "open_cloud", asked: 1, passed: 1, errors: 0, failedChecks: [] },
-          { configuration: "frontier", asked: 1, passed: 0, errors: 0, failedChecks: ["citesFigures"] }
+        const first = read?.questions.find((question) => question.questionId === "sf-test-01")
+        expect(
+          first?.results.map(({ configuration, verdict, failures }) => ({ configuration, verdict, failures }))
+        ).toEqual([
+          { configuration: "open_cloud", verdict: "passed", failures: [] },
+          { configuration: "frontier", verdict: "failed", failures: ["Stated a figure without a source"] }
         ])
+        expect([first?.differs, first?.failedIn, first?.errored]).toEqual([true, ["frontier"], false])
         expect(read?.questions.find((question) => question.questionId === "sf-test-02")?.results).toEqual([])
+        expect(read?.questionTallies).toEqual({
+          all: 2,
+          differ: 1,
+          errored: 0,
+          failedIn: [
+            { configuration: "open_cloud", questions: 0 },
+            { configuration: "frontier", questions: 1 }
+          ]
+        })
         // 900 input tokens, none read from cache, and 120 output: (900 × 0.001 + 120 × 0.01) × 2 = 4.2 Wh.
         const energy = read?.runs[0]?.energy
-        expect(energy?.medianWh).toBeCloseTo(4.2)
-        expect(energy?.perPassingAnswerWh).toBeCloseTo(4.2)
+        expect(energy?.total.wh).toBeCloseTo(4.2)
+        expect(energy?.perAnswer.wh).toBeCloseTo(4.2)
+        expect(energy?.perCorrectAnswer?.wh).toBeCloseTo(4.2)
+        expect([energy?.total.lowWh, energy?.total.highWh]).toEqual([energy?.total.wh, energy?.total.wh])
+        expect([energy?.tokensPerAnswer, energy?.cachedInputShare]).toEqual([1020, 0])
+        expect(first?.results[0]?.wh).toBeCloseTo(4.2)
+        expect(read?.phoneCharge.wh).toBe(19)
         expect([energy?.answersEstimated, energy?.answersWithoutCacheSplit, energy?.cleerModel]).toEqual([
           1,
           0,
           "model-a"
         ])
         expect(read?.runs[1]?.energy).toBeNull()
+        expect(read?.versus).toMatchObject({
+          candidate: "open_cloud",
+          baseline: "frontier",
+          perCorrectAnswer: null,
+          total: null,
+          errorDifference: 0,
+          monthlySavings: []
+        })
+        expect(read?.warnings).toEqual([{ severity: "info", text: "Energy is not estimated for the frontier." }])
+        expect(read?.conditions.find((row) => row.name === "Model")).toEqual({
+          name: "Model",
+          values: ["open_cloud-model", "frontier-model"],
+          differs: true
+        })
+      })
+    )
+
+    it.effect("serves one question's answers in full, each check worded for its outcome", () =>
+      Effect.gen(function* () {
+        const url = yield* Database
+        yield* reset(url)
+        yield* recordRequest(url, OPEN_REQUEST, "open_cloud", OPEN_RUN)
+        yield* post(
+          url,
+          comparison([
+            answer("open_cloud", { requestId: OPEN_REQUEST }),
+            answer("frontier", {
+              outcome: "failed",
+              checks: [
+                { check: "completed", pass: true, reason: null },
+                { check: "citesFigures", pass: false, reason: "1.6% has no citation" }
+              ]
+            })
+          ])
+        )
+        const detail = yield* question(url, COMPARISON_ID, "sf-test-01")
+        expect(detail.question).toBe("Can my rent go up?")
+        expect(detail.answers.map(({ configuration, outcome, text }) => ({ configuration, outcome, text }))).toEqual([
+          { configuration: "open_cloud", outcome: "passed", text: "" },
+          { configuration: "frontier", outcome: "failed", text: null }
+        ])
+        expect(detail.answers[0]?.wh).toBeCloseTo(4.2)
+        expect(detail.answers[1]?.checks.find((check) => check.check === "citesFigures")).toEqual({
+          check: "citesFigures",
+          pass: false,
+          label: "Stated a figure without a source",
+          description: "Every figure has a citation.",
+          reason: "1.6% has no citation"
+        })
+        expect(detail.answers[0]?.checks.find((check) => check.check === "citesFigures")?.label).toBe(
+          "Cites its figures"
+        )
+        const missing = yield* question(url, COMPARISON_ID, "sf-test-99").pipe(Effect.flip)
+        expect(missing._tag).toBe("QuestionNotFound")
       })
     )
   })

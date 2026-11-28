@@ -1,18 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
 
 import type { EnergyConfigFile } from "../src/config/EnergyConfig.ts"
-import {
-  binEdges,
-  estimateAnswer,
-  facilityMultiplier,
-  histogram,
-  quantile,
-  summarizeRun
-} from "../src/energy/Estimate.ts"
+import { binEdges, estimateAnswer, facilityMultiplier, histogram, summarizeRun } from "../src/energy/Estimate.ts"
 
 /** Made-up settings and factors, chosen so the arithmetic is easy to follow; never CLEER's. */
 const CONFIG: EnergyConfigFile = {
   cacheReadRatio: 0.1,
+  comparison: { candidate: "open_cloud", baseline: "frontier" },
+  monthlyAnswers: [1000, 10000],
+  phoneCharge: { wh: 19, source: "Test source", url: "https://example.org" },
   facility: { method: "TEST", hostUplift: 1.5, idleCapacity: 1.1, powerUsageEffectiveness: 1.45 },
   configurations: {}
 }
@@ -44,35 +40,21 @@ describe("estimateAnswer", () => {
   })
 })
 
-describe("quantile", () => {
-  it("interpolates between the nearest values", () => {
-    expect(quantile([1, 2, 3, 4], 0.5)).toBe(2.5)
-    expect(quantile([1, 2, 3], 0.5)).toBe(2)
-    expect(quantile([1, 2, 3, 4, 5], 0.25)).toBe(2)
-  })
-})
-
 describe("summarizeRun", () => {
   const at = (wh: number, cacheSplit = true) => ({ wh, lowWh: wh / 2, highWh: wh * 2, cacheSplit })
 
-  it("gives the median, quartiles, total and total per passing answer", () => {
-    const totals = summarizeRun([at(1), at(3), at(2), at(10, false)], 2)
-    expect(totals).toEqual({
-      medianWh: 2.5,
-      quartile1Wh: 1.75,
-      quartile3Wh: 4.75,
-      medianLowWh: 1.25,
-      medianHighWh: 5,
+  it("gives the totals at the factors' mean, low and high, and counts the answers", () => {
+    expect(summarizeRun([at(1), at(3), at(2), at(10, false)])).toEqual({
       totalWh: 16,
-      perPassingAnswerWh: 8,
+      totalLowWh: 8,
+      totalHighWh: 32,
       answersEstimated: 4,
       answersWithoutCacheSplit: 1
     })
   })
 
-  it("has no total per passing answer when none passed, and no summary without answers", () => {
-    expect(summarizeRun([at(1)], 0)?.perPassingAnswerWh).toBeNull()
-    expect(summarizeRun([], 0)).toBeNull()
+  it("has no summary without answers", () => {
+    expect(summarizeRun([])).toBeNull()
   })
 })
 

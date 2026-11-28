@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 
 import type { OfferedModels } from "@policyhuis/protocol/QuestionsApi"
 
-import { answeredBy, chosenModel } from "./models.ts"
+import { chosenModel, modelLabel } from "./models.ts"
 
 const offered: OfferedModels = {
   default: "local",
@@ -28,14 +28,13 @@ describe("chosenModel", () => {
   })
 })
 
-describe("answeredBy", () => {
-  it("names the configuration's label and the model ID", () => {
-    expect(answeredBy(offered, { configuration: "frontier", modelId: "claude-opus-5-5" })).toBe(
-      "Answered by Frontier model in the cloud (claude-opus-5-5)"
-    )
+describe("modelLabel", () => {
+  it("names the configuration's label", () => {
+    expect(modelLabel(offered, "frontier")).toBe("Frontier model in the cloud")
   })
 
   it("names the configuration's key when the list is not loaded or does not offer it", () => {
-    expect(answeredBy(null, { configuration: "local", modelId: "gpt-oss:20b" })).toBe("Answered by local (gpt-oss:20b)")
+    expect(modelLabel(null, "local")).toBe("local")
+    expect(modelLabel(offered, "open_cloud")).toBe("open_cloud")
   })
 })

@@ -67,9 +67,10 @@ export const comparisonProblems = (posted: PostedComparison): ReadonlyArray<stri
 }
 
 /**
- * Every way the posted answers' requests disagree with `app.requests`: a request it did not record, one asked of
- * another configuration or outside an evaluation run, and a configuration whose requests span several runs or share a
- * run with another configuration. `recorded` holds the rows found for the answers' request IDs.
+ * Every way the posted answers' requests disagree with `app.requests`: a request asked of another configuration or
+ * outside an evaluation run, and a configuration whose requests span several runs or share a run with another
+ * configuration. `recorded` holds the rows found for the answers' request IDs; a request it does not hold is not a
+ * problem (see `unrecordedRequests`).
  */
 export const requestProblems = (
   answers: ReadonlyArray<PostedAnswer>,
@@ -82,7 +83,7 @@ export const requestProblems = (
     if (answer.requestId === null) continue
     const request = byId.get(answer.requestId)
     if (request === undefined) {
-      problems.push(`Request ${answer.requestId} was not recorded by the backend`)
+      continue
     } else if (request.modelConfig !== answer.configuration) {
       problems.push(`Request ${answer.requestId} was answered by ${request.modelConfig}, not ${answer.configuration}`)
     } else if (request.evaluationRunId === null) {
@@ -103,4 +104,19 @@ export const requestProblems = (
     }
   }
   return problems
+}
+
+/**
+ * The answers' request IDs that `recorded` does not hold: requests the backend answered but whose trace it failed to
+ * write. Their answers are stored without a request, as an answer whose stream ended before `Complete` is, so they
+ * count toward accuracy and have no energy estimate.
+ */
+export const unrecordedRequests = (
+  answers: ReadonlyArray<PostedAnswer>,
+  recorded: ReadonlyArray<RecordedRequest>
+): ReadonlyArray<string> => {
+  const known = new Set(recorded.map((request) => request.requestId))
+  return answers.flatMap((answer) =>
+    answer.requestId === null || known.has(answer.requestId) ? [] : [answer.requestId]
+  )
 }

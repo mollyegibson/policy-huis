@@ -1,142 +1,70 @@
-import { Predicate } from "effect"
-
-import type {
-  CheckDefinition,
-  ComparedQuestion,
-  ComparedRun,
-  LatestComparison,
-  QuestionRunResult
-} from "@policyhuis/protocol/EvaluationsApi"
-
-/** A run's share of answers that passed every check; an answer that ended in an error counts as not passed. */
-export const passRate = (run: ComparedRun): number | null => (run.answers === 0 ? null : run.passed / run.answers)
+import type { ComparedRun } from "@policyhuis/protocol/EvaluationsApi"
 
 /** A share as a whole percentage, such as "96%". */
 export const percent = (share: number): string => `${String(Math.round(share * 100))}%`
 
-/** How one configuration did on one question, summed over its attempts. */
-export type QuestionVerdict = "passed" | "failed" | "error" | "mixed"
-
-export const verdictOf = (result: QuestionRunResult): QuestionVerdict => {
-  if (result.passed === result.asked) return "passed"
-  if (result.errors === result.asked) return "error"
-  if (result.passed === 0 && result.errors === 0) return "failed"
-  return "mixed"
+/** A change as a signed whole percentage, such as "−59%" or "+12%", with a true minus sign. */
+export const signedPercent = (change: number): string => {
+  const rounded = Math.round(change * 100)
+  if (rounded === 0) return "0%"
+  return `${rounded < 0 ? "−" : "+"}${String(Math.abs(rounded))}%`
 }
 
-/** Whether the configurations' results on a question differ: a verdict, or the checks that failed. */
-export const resultsDiffer = (question: ComparedQuestion): boolean => {
-  const summaries = question.results.map(
-    (result) => `${verdictOf(result)}:${[...result.failedChecks].sort().join(",")}:${String(result.passed)}`
-  )
-  return new Set(summaries).size > 1
-}
+/** A signed count, such as "+1", "−2" or "0", with a true minus sign. */
+export const signedCount = (count: number): string =>
+  count === 0 ? "0" : `${count < 0 ? "−" : "+"}${String(Math.abs(count))}`
 
-/** The questions where the configurations' results differ, then the rest, each in ID order. */
-export const orderQuestions = (questions: ReadonlyArray<ComparedQuestion>): ReadonlyArray<ComparedQuestion> => {
-  const byId = [...questions].sort((a, b) => a.questionId.localeCompare(b.questionId))
-  return [...byId.filter(resultsDiffer), ...byId.filter((question) => !resultsDiffer(question))]
-}
-
-/** Each check's label and description by name, with the name itself for a check the comparison does not define. */
-export const checkLabel = (checks: ReadonlyArray<CheckDefinition>, name: string): string =>
-  checks.find((check) => check.name === name)?.label ?? name
-
-/** A setting's value as text: a string as is, anything else as JSON. */
-const settingText = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value))
-
-/** A settings object flattened to `a.b` paths, so nested provider options show as rows. */
-const flatten = (settings: Readonly<Record<string, unknown>>, prefix = ""): ReadonlyArray<readonly [string, string]> =>
-  Object.entries(settings).flatMap(([key, value]) =>
-    Predicate.isObject(value) ? flatten(value, `${prefix}${key}.`) : [[`${prefix}${key}`, settingText(value)] as const]
-  )
-
-/** One row of the conditions table: a name, each run's value (null when it has none), and whether they differ. */
-export interface ConditionRow {
-  readonly name: string
-  readonly values: ReadonlyArray<string | null>
-  readonly differs: boolean
-}
-
-/**
- * The conditions each run answered under, as its requests recorded them: its model, prompt version and each model
- * setting. A run whose requests recorded several values shows them all, joined.
- */
-export const conditionRows = (runs: ReadonlyArray<ComparedRun>): ReadonlyArray<ConditionRow> => {
-  const joined = (values: ReadonlyArray<string>) => (values.length === 0 ? null : values.join(" / "))
-  const settings = runs.map((run) => {
-    const values = new Map<string, Array<string>>()
-    for (const recorded of run.modelSettings) {
-      for (const [name, value] of flatten(recorded)) {
-        const seen = values.get(name) ?? []
-        if (!seen.includes(value)) values.set(name, [...seen, value])
-      }
-    }
-    return values
-  })
-  const names = [...new Set(settings.flatMap((values) => [...values.keys()]))].sort()
-  const rows: ReadonlyArray<Omit<ConditionRow, "differs">> = [
-    { name: "Model", values: runs.map((run) => run.modelId) },
-    { name: "Prompt version", values: runs.map((run) => joined(run.promptVersions)) },
-    ...names.map((name) => ({ name, values: settings.map((values) => joined(values.get(name) ?? [])) }))
-  ]
-  return rows.map((row) => ({ ...row, differs: new Set(row.values).size > 1 }))
-}
-
-/** A warning to show above the results, with whether it is a caution or only information. */
-export interface Warning {
-  readonly severity: "warning" | "info"
-  readonly text: string
-}
-
-/** The warnings that apply to a comparison: prompts that differ, answers that ended in an error, runs not estimated. */
-export const warningsFor = (comparison: LatestComparison): ReadonlyArray<Warning> => {
-  const warnings: Array<Warning> = []
-  const versions = new Set(comparison.runs.flatMap((run) => run.promptVersions))
-  if (versions.size > 1) {
-    warnings.push({
-      severity: "warning",
-      text: `The answers were written with different prompt versions (${[...versions].join(", ")}), so the models were not asked in quite the same way.`
-    })
-  }
-  for (const run of comparison.runs) {
-    if (run.errors > 0) {
-      warnings.push({
-        severity: "warning",
-        text: `${String(run.errors)} of the ${run.label.toLowerCase()}'s answers ended in an error and count as not passed.`
-      })
-    }
-  }
-  for (const run of comparison.runs) {
-    if (run.energy === null) {
-      warnings.push({ severity: "info", text: `Energy is not estimated for the ${run.label.toLowerCase()}.` })
-    } else if (run.energy.answersWithoutCacheSplit > 0) {
-      warnings.push({
-        severity: "info",
-        text: `${String(run.energy.answersWithoutCacheSplit)} of the ${run.label.toLowerCase()}'s answers did not report how much input came from a cache, so all of their input is counted in full.`
-      })
-    }
-  }
-  return warnings
-}
-
-/**
- * The categorical colours each configuration keeps everywhere it appears, light mode: the validated default palette's
- * first slots, blue then orange then aqua, assigned to the configuration rather than to its place in a list.
- */
-const CONFIGURATION_COLORS: Readonly<Record<string, string>> = {
-  open_cloud: "#2a78d6",
-  frontier: "#eb6834",
-  local: "#1baf7a"
-}
-const FALLBACK_COLORS = ["#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
-
-export const configurationColor = (configuration: string, index: number): string =>
-  CONFIGURATION_COLORS[configuration] ?? FALLBACK_COLORS[index % FALLBACK_COLORS.length] ?? "#52514e"
+/** A ratio to one decimal, such as "2.4×". */
+export const ratio = (value: number): string => `${value.toFixed(1)}×`
 
 /** Watt-hours for a reader: two decimals below 10, one above, three significant figures below 0.01. */
 export const formatWh = (wh: number): string => {
   if (wh === 0) return "0 Wh"
-  if (wh < 0.01) return `${wh.toPrecision(3)} Wh`
-  return `${wh.toFixed(wh < 10 ? 2 : 1)} Wh`
+  if (Math.abs(wh) < 0.01) return `${wh.toPrecision(3)} Wh`
+  return `${wh.toFixed(Math.abs(wh) < 10 ? 2 : 1)} Wh`
 }
+
+/** Energy at any scale, as a number and its unit: watt-hours below 1 kWh, then kWh, then MWh. */
+export const energyParts = (wh: number): { readonly value: string; readonly unit: string } => {
+  const size = Math.abs(wh)
+  if (size >= 1_000_000) return { value: (size / 1_000_000).toFixed(1), unit: "MWh" }
+  if (size >= 1_000) return { value: (size / 1_000).toFixed(1), unit: "kWh" }
+  return { value: formatWh(size).replace(" Wh", ""), unit: "Wh" }
+}
+
+/** A count for a toggle, such as "1K", "10K" or "1M". */
+export const compactCount = (count: number): string =>
+  new Intl.NumberFormat("en", { notation: "compact" }).format(count)
+
+/** A count with thousands separators, such as "10,000". */
+export const fullCount = (count: number): string => new Intl.NumberFormat("en").format(Math.round(count))
+
+/** A histogram bin's label, such as "0.2–0.4", with as many decimals as its width needs. */
+export const binLabel = (fromWh: number, toWh: number): string => {
+  const width = Number((toWh - fromWh).toPrecision(3))
+  const decimals = String(width).split(".")[1]?.length ?? 0
+  return `${fromWh.toFixed(decimals)}–${toWh.toFixed(decimals)}`
+}
+
+/**
+ * The colour each configuration keeps everywhere it appears: the open model the dashboard leads with in a deep green,
+ * the frontier model it is compared with in a neutral grey; assigned to the configuration, never its place in a list.
+ */
+const CONFIGURATION_COLORS: Readonly<Record<string, string>> = {
+  open_cloud: "#136b5d",
+  frontier: "#8a8f8c",
+  local: "#2a78d6"
+}
+const FALLBACK_COLORS = ["#eda100", "#e87ba4", "#6250d6", "#e34948"]
+
+export const configurationColor = (configuration: string, index: number): string =>
+  CONFIGURATION_COLORS[configuration] ?? FALLBACK_COLORS[index % FALLBACK_COLORS.length] ?? "#52514e"
+
+/** The short name each configuration goes by on the dashboard; one without a short name goes by its label. */
+const SHORT_NAMES: Readonly<Record<string, string>> = { open_cloud: "Open", frontier: "Frontier", local: "Local" }
+
+export const shortName = (run: Pick<ComparedRun, "configuration" | "label">): string =>
+  SHORT_NAMES[run.configuration] ?? run.label
+
+/** A model ID without its provider's prefix, such as `deepseek-v4-flash-0731`. */
+export const modelName = (modelId: string): string => modelId.split("/").at(-1) ?? modelId

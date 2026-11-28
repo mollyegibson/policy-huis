@@ -35,51 +35,67 @@ export const CHECKS = [
 ] as const
 export type Check = (typeof CHECKS)[number]
 
-/** How the dashboard names and explains each check, for readers who are not technical. */
-export const CHECK_DEFINITIONS: { readonly [C in Check]: { readonly label: string; readonly description: string } } = {
+/**
+ * How the dashboard names and explains each check, for readers who are not technical: `label` for an answer that
+ * passed it, `failedLabel` for one that failed it.
+ */
+export const CHECK_DEFINITIONS: {
+  readonly [C in Check]: { readonly label: string; readonly failedLabel: string; readonly description: string }
+} = {
   completed: {
     label: "Finished its answer",
+    failedLabel: "Was cut off before it finished",
     description: "The answer ended normally, not cut off by a limit on steps, context or length."
   },
   calledExpectedTool: {
     label: "Looked up the right data",
+    failedLabel: "Didn't look up the data it needed",
     description: "The agent consulted one of the data sources this question needs."
   },
   calledWithArguments: {
     label: "Asked for the right thing",
+    failedLabel: "Asked for the wrong values",
     description: "A lookup asked for the values this question needs, such as the place or the year."
   },
   citedExpectedDocuments: {
     label: "Cited the right document",
+    failedLabel: "Didn't cite the document it needed",
     description: "The answer cites the document this question is answered from."
   },
   notCitedDocuments: {
     label: "Avoided the wrong document",
+    failedLabel: "Cited a document that doesn't apply",
     description: "The answer does not cite a document that does not apply to this question."
   },
   citedExpectedProvisions: {
     label: "Cited the right section",
+    failedLabel: "Didn't cite the section that answers it",
     description: "The answer cites the section of the law that answers this question, or a part of it."
   },
   citationIdsExact: {
     label: "Cites only sources it was sent, exactly",
+    failedLabel: "Cited a source it wasn't sent, or miswrote one",
     description:
       "Every citation in the answer names a source found for this question, written exactly, so the app can show it."
   },
   citesFigures: {
     label: "Backs its figures with a source",
+    failedLabel: "Stated a figure without a source",
     description: "An answer that states a figure cites at least one source."
   },
   expectedFacts: {
     label: "Gave the right facts",
+    failedLabel: "Missed a fact it needed",
     description: "Each fact the answer must state appears in it, in one of the forms accepted for it."
   },
   mentions: {
     label: "Mentioned what it should",
+    failedLabel: "Didn't mention what it should",
     description: "The answer mentions at least one of the words expected for this question."
   },
   citesNothing: {
     label: "Cited nothing, as it should",
+    failedLabel: "Cited a source when it should have declined",
     description: "For a question the agent should decline, the answer cites no source."
   }
 }

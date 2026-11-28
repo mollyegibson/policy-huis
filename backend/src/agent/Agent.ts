@@ -3,9 +3,10 @@ import { LanguageModel, Prompt } from "effect/ai"
 
 import type { Citation } from "@policyhuis/protocol/Citation"
 import { Sources } from "@policyhuis/protocol/QuestionsApi"
-import type { Usage } from "@policyhuis/protocol/QuestionsApi"
+import type { EnergyEstimate, Usage } from "@policyhuis/protocol/QuestionsApi"
 
 import { AgentConfig, modelSettings } from "../config/AgentConfig.ts"
+import { EnergyEstimator } from "../energy/EnergyEstimator.ts"
 import type { LoopSettings } from "../loop/AgentLoop.ts"
 import { runAgentLoop } from "../loop/AgentLoop.ts"
 import { messageFor } from "../loop/Failures.ts"
@@ -38,8 +39,8 @@ export interface AskOptions {
 }
 
 /**
- * A question's last event: how it ended, the message for the user when the answer is incomplete, and the data
- * servers that could not be reached.
+ * A question's last event: how it ended, the message for the user when the answer is incomplete, the data servers
+ * that could not be reached, the tokens it used and their estimated energy.
  */
 export class QuestionEnded extends Data.TaggedClass("QuestionEnded")<{
   readonly requestId: string
@@ -48,6 +49,7 @@ export class QuestionEnded extends Data.TaggedClass("QuestionEnded")<{
   readonly unavailableServers: ReadonlyArray<string>
   readonly model: { readonly configuration: string; readonly modelId: string }
   readonly usage: Usage
+  readonly energy: EnergyEstimate | null
 }> {}
 
 /** What a caller of the agent receives: the answer's events as they happen, then `QuestionEnded`. */
@@ -79,6 +81,7 @@ export class Agent extends Context.Service<
       const connections = yield* McpConnections
       const traces = yield* TraceStore
       const systemPrompt = yield* SystemPrompt
+      const energy = yield* EnergyEstimator
       /** Owns the trace writes, which run after each answer has ended; closed when the agent stops. */
       const background = yield* Effect.scope
 
@@ -176,6 +179,7 @@ export class Agent extends Context.Service<
             const servers = yield* Ref.get(unreachable)
             const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens } =
               yield* Ref.get(trace)
+            const usage = { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens }
             return [
               new QuestionEnded({
                 requestId,
@@ -183,7 +187,8 @@ export class Agent extends Context.Service<
                 message: event.failure === null ? null : messageFor(event.failure, requestId),
                 unavailableServers: [...servers],
                 model: { configuration: key, modelId: endpoint.modelId },
-                usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens }
+                usage,
+                energy: yield* energy.estimate(key, usage)
               })
             ]
           })

@@ -3,11 +3,11 @@
 
 model:
   default: open_cloud # answers a question that names no configuration
-  offered: [local, open_cloud, frontier] # a question may name any of these; each needs its API key in backend/.env, except local
+  offered: [open_cloud, frontier] # a question may name any of these; each needs its API key in backend/.env, except local
   configurations:
     open_cloud:
       provider: openai-compat
-      label: Larger open model in the cloud
+      label: Open Model
       baseUrl: https://openrouter.ai/api/v1 # OpenRouter's OpenAI-compatible API
       modelId: deepseek/deepseek-v4-flash-0731 # open weights: deepseek-ai/DeepSeek-V4-Flash-0731 on Hugging Face, the release CLEER measured
       contextTokens: 250000 # within the model's 1,048,576-token context; the same budget as the frontier configuration
@@ -34,7 +34,7 @@ model:
         reasoning_effort: low # provisional; gpt-oss generated about 7x fewer tokens than at high in a test on November 6, 2026
     frontier:
       provider: anthropic
-      label: Frontier model in the cloud
+      label: Frontier Model
       modelId: claude-opus-5-5
       effort: low
       contextTokens: 250000 # within Claude's 1M-token context; the same budget as the open_cloud configuration
@@ -60,6 +60,8 @@ api:
 
 trace:
   writeTimeout: 10 seconds # provisional; longest a trace write may take, including waking the app database
+  writeRetries: 3
+  writeRetryBaseDelay: 2 seconds
 
 prompt:
   file: prompts/system.v3.md

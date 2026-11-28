@@ -18,7 +18,8 @@ const toBrowser = (event: AgentEvent): AgentStreamEvent =>
         message: event.message,
         unavailableServers: [...event.unavailableServers],
         model: event.model,
-        usage: event.usage
+        usage: event.usage,
+        energy: event.energy
       })
     : event
 

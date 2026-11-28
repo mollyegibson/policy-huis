@@ -1,4 +1,5 @@
 import { Box, Chip, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip } from "@mui/material"
+import { alpha } from "@mui/material/styles"
 import type { AnchorHTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react"
 import Markdown from "react-markdown"
 import type { Components } from "react-markdown"
@@ -6,6 +7,7 @@ import remarkGfm from "remark-gfm"
 
 import type { Citation } from "@policyhuis/protocol/Citation"
 
+import { BRAND_GREEN, CITATION_BADGE_SX } from "../brand.ts"
 import { linkCitations, MISSING_CITATION, sourceNumbers } from "../questions/citations.ts"
 
 interface AnswerProps {
@@ -32,7 +34,16 @@ const AnswerLink = ({ href, title, children }: AnchorHTMLAttributes<HTMLAnchorEl
     )
   }
   if (href?.startsWith("#cite-") === true) {
-    return <Chip size="small" label={children} component="a" href={href} clickable color="primary" sx={CHIP_SX} />
+    return (
+      <Chip
+        size="small"
+        label={children}
+        component="a"
+        href={href}
+        clickable
+        sx={{ ...CHIP_SX, ...CITATION_BADGE_SX, "&:hover": { bgcolor: alpha(BRAND_GREEN, 0.2) } }}
+      />
+    )
   }
   return (
     <a href={href} target="_blank" rel="noreferrer">

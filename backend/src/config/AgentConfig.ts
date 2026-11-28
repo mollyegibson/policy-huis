@@ -152,7 +152,9 @@ const ApiSection = Schema.Struct({
 })
 
 const TraceSection = Schema.Struct({
-  writeTimeout: PositiveDuration
+  writeTimeout: PositiveDuration,
+  writeRetries: NonNegativeInt,
+  writeRetryBaseDelay: PositiveDuration
 })
 
 const PromptSection = Schema.Struct({

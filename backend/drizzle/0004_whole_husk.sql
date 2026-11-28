@@ -1,0 +1,1 @@
+ALTER TABLE "app"."evaluation_checks" ADD COLUMN "failed_label" text;

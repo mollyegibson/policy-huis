@@ -4,11 +4,6 @@ import type { OfferedModels } from "@policyhuis/protocol/QuestionsApi"
 export const chosenModel = (offered: OfferedModels, stored: string | null): string =>
   offered.models.some((model) => model.configuration === stored) && stored !== null ? stored : offered.default
 
-/** How an answer names the model that wrote it: the configuration's label when it is offered, and its model ID. */
-export const answeredBy = (
-  offered: OfferedModels | null,
-  model: { readonly configuration: string; readonly modelId: string }
-): string => {
-  const label = offered?.models.find((m) => m.configuration === model.configuration)?.label ?? model.configuration
-  return `Answered by ${label} (${model.modelId})`
-}
+/** The name an answer's model goes by: its configuration's label when it is offered, else the configuration's key. */
+export const modelLabel = (offered: OfferedModels | null, configuration: string): string =>
+  offered?.models.find((m) => m.configuration === configuration)?.label ?? configuration

@@ -12,6 +12,7 @@ import { EnergyConfig } from "./config/EnergyConfig.ts"
 import { AppDatabaseConfig, BackendEnv, HttpConfig, ModelApiKeysConfig } from "./config/BackendConfig.ts"
 import { ServerDirectory } from "./config/ServerDirectory.ts"
 import { runMigrations } from "./db/Migrations.ts"
+import { EnergyEstimator } from "./energy/EnergyEstimator.ts"
 import { FactorStore } from "./energy/FactorStore.ts"
 import { ComparisonStore } from "./evaluation/ComparisonStore.ts"
 import { SystemPrompt } from "./loop/SystemPrompt.ts"
@@ -32,6 +33,7 @@ const Services = Layer.mergeAll(
   McpConnections.layer,
   TraceStore.layer.pipe(Layer.provide(MigrationsLive)),
   ComparisonStore.layer.pipe(Layer.provide(MigrationsLive), Layer.provide(FactorStore.layer)),
+  EnergyEstimator.layer.pipe(Layer.provide(FactorStore.layer)),
   SystemPrompt.layer,
   Models.layer
 )

@@ -1897,6 +1897,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@fontsource/archivo-black@npm:5.3.0":
+  version: 5.3.0
+  resolution: "@fontsource/archivo-black@npm:5.3.0"
+  checksum: 10c0/8618b1b5b9b6588819b4160d04a6102dcd1f11c601ebc3bf7c7e46550fe61a6c193febb9c8e8ea954db9c4b32029bd4f21fc3b3ac5445a6229e75ee9223803bc
+  languageName: node
+  linkType: hard
+
 "@googleapis/sheets@npm:^18.1.1":
   version: 18.1.2
   resolution: "@googleapis/sheets@npm:18.1.2"
@@ -2689,6 +2696,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@mui/icons-material@npm:9.5.0":
+  version: 9.5.0
+  resolution: "@mui/icons-material@npm:9.5.0"
+  dependencies:
+    "@babel/runtime": "npm:^7.29.7 || ^8.0.5"
+  peerDependencies:
+    "@mui/material": ^9.5.0
+    "@types/react": ^17.0.0 || ^18.0.0 || ^19.0.0
+    react: ^17.0.0 || ^18.0.0 || ^19.0.0
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10c0/63dc16b6de0686f22f7e9b08fdd453cbeeb2439658c190b4458ffcfc616597fe4dbf1bc19183358db2083b23063155ef73caa3e4811d75ccfac2c1c711266449
+  languageName: node
+  linkType: hard
+
 "@mui/material@npm:9.5.0":
   version: 9.5.0
   resolution: "@mui/material@npm:9.5.0"
@@ -3423,6 +3446,8 @@ __metadata:
     "@effect/vitest": "npm:4.1.4"
     "@emotion/react": "npm:11.14.0"
     "@emotion/styled": "npm:11.14.1"
+    "@fontsource/archivo-black": "npm:5.3.0"
+    "@mui/icons-material": "npm:9.5.0"
     "@mui/material": "npm:9.5.0"
     "@mui/system": "npm:9.5.0"
     "@mui/x-charts": "npm:9.17.0"

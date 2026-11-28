@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 
-import { comparisonProblems, numberAttempts, requestProblems } from "../src/evaluation/Comparison.ts"
+import {
+  comparisonProblems,
+  numberAttempts,
+  requestProblems,
+  unrecordedRequests
+} from "../src/evaluation/Comparison.ts"
 import { answer, comparison, FRONTIER_REQUEST, FRONTIER_RUN, OPEN_REQUEST, OPEN_RUN } from "./support/Comparisons.ts"
 
 describe("numberAttempts", () => {
@@ -83,7 +88,7 @@ describe("requestProblems", () => {
     expect(requestProblems(answers, recorded)).toEqual([])
   })
 
-  it("finds an unrecorded request, another configuration's, or one outside a run", () => {
+  it("finds another configuration's request or one outside a run, but not an unrecorded one", () => {
     const unknown = "3b4c5d6e-7f80-4a9b-8c1d-2e3f4a5b6c7d"
     const user = "4c5d6e7f-8091-4bac-9d2e-3f4a5b6c7d8e"
     const answers = [
@@ -93,7 +98,6 @@ describe("requestProblems", () => {
     ]
     const withUser = [...recorded, { requestId: user, modelConfig: "frontier", evaluationRunId: null }]
     expect(requestProblems(answers, withUser)).toEqual([
-      `Request ${unknown} was not recorded by the backend`,
       `Request ${FRONTIER_REQUEST} was answered by frontier, not open_cloud`,
       `Request ${user} was not part of an evaluation run`
     ])
@@ -111,5 +115,18 @@ describe("requestProblems", () => {
       "open_cloud's requests span 2 evaluation runs",
       `open_cloud and frontier share evaluation run ${FRONTIER_RUN}`
     ])
+  })
+})
+
+describe("unrecordedRequests", () => {
+  it("lists the answers' requests the backend has no record of, skipping answers without one", () => {
+    const unknown = "3b4c5d6e-7f80-4a9b-8c1d-2e3f4a5b6c7d"
+    const answers = [
+      answer("open_cloud", { requestId: OPEN_REQUEST }),
+      answer("frontier", { requestId: unknown }),
+      answer("frontier", { requestId: null, outcome: "error", error: "The stream ended without Complete" })
+    ]
+    const recorded = [{ requestId: OPEN_REQUEST, modelConfig: "open_cloud", evaluationRunId: OPEN_RUN }]
+    expect(unrecordedRequests(answers, recorded)).toEqual([unknown])
   })
 })

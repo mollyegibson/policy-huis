@@ -2,6 +2,14 @@
 # The per-token factors are private and never here: the backend reads them from energy.cleer_factors in the app
 # database, which energy/ingest loads. This file names which factors each configuration uses.
 
+comparison: # the dashboard shows how the candidate compares with its baseline
+  candidate: open_cloud
+  baseline: frontier
+monthlyAnswers: [1000, 10000, 100000, 1000000] # the monthly volumes the dashboard projects the saving to
+phoneCharge: # "Number of smartphones charged": 0.019 kWh per charge
+  wh: 19
+  source: EPA Greenhouse Gas Equivalencies Calculator
+  url: https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references
 cacheReadRatio: 0.10 # SAIG's email of November 24, 2026: a cache read counts as 10% of an input token, its share of the input price
 
 facility: # CAIEC-0926 (SAIG, September 29, 2026), section 5, Table 8: GPU-served models, central case

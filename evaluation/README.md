@@ -39,7 +39,7 @@ Before asking, a run writes `comparison.json` into its folder: a new comparison 
 yarn workspace @policyhuis/evaluation post results/2026-11-27T16-48-08_open_cloud+frontier
 ```
 
-The backend stores a comparison once, so posting a folder again changes nothing. A folder from before `comparison.json` existed is posted by recovering what it asked from its results and the question files as they are now, with the commit at the time of posting; the recovered `comparison.json` is written into the folder with a note saying so, so later posts are the same comparison.
+The backend stores a comparison once, so posting a folder again changes nothing. An answer whose request the backend has no record of (its trace write failed) is stored without it, counting toward accuracy with no energy estimate, and the post prints which. A folder from before `comparison.json` existed is posted by recovering what it asked from its results and the question files as they are now, with the commit at the time of posting; the recovered `comparison.json` is written into the folder with a note saying so, so later posts are the same comparison.
 
 ## Check
 

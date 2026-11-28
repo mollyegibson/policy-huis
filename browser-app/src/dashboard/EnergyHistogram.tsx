@@ -1,40 +1,43 @@
-import { Typography } from "@mui/material"
+import { Paper, Typography } from "@mui/material"
 import { BarChart } from "@mui/x-charts/BarChart"
 
 import type { ComparedRun } from "@policyhuis/protocol/EvaluationsApi"
 
-import { configurationColor, formatWh } from "./comparison.ts"
+import { CARD_SX } from "./HeadlineCards.tsx"
+import { binLabel, configurationColor, shortName } from "./comparison.ts"
 
-const range = (from: number, to: number) => `${formatWh(from).replace(" Wh", "")}–${formatWh(to)}`
-
-/**
- * How many of each model's answers used how much energy, in bins every model shares, so the long answers that pull
- * a total above the median show.
- */
+/** How many of each model's answers used how much energy, in bins every model shares. */
 export const EnergyHistogram = ({ runs }: { readonly runs: ReadonlyArray<ComparedRun> }) => {
   const estimated = runs.flatMap((run, index) =>
     run.energy === null ? [] : [{ run, energy: run.energy, color: configurationColor(run.configuration, index) }]
   )
   const [first] = estimated
   if (first === undefined) return null
-  const bins = first.energy.histogram.map((bin) => range(bin.fromWh, bin.toWh))
   return (
-    <>
-      <Typography variant="h6" component="h3">
-        How the energy is spread across answers
+    <Paper variant="outlined" sx={CARD_SX}>
+      <Typography variant="overline" color="text.secondary">
+        Energy per answer · distribution
       </Typography>
       <BarChart
-        height={320}
+        height={280}
         borderRadius={4}
-        xAxis={[{ scaleType: "band", data: bins, label: "Energy per answer", tickLabelStyle: { fontSize: 11 } }]}
-        yAxis={[{ label: "Answers", tickMinStep: 1 }]}
+        xAxis={[
+          {
+            scaleType: "band",
+            data: first.energy.histogram.map((bin) => binLabel(bin.fromWh, bin.toWh)),
+            label: "Wh per answer",
+            tickLabelStyle: { fontSize: 11 }
+          }
+        ]}
+        yAxis={[{ position: "none" }]}
+        slotProps={{ legend: { position: { vertical: "top", horizontal: "end" } } }}
         series={estimated.map(({ run, energy, color }) => ({
-          label: run.label,
+          label: shortName(run),
           color,
           data: energy.histogram.map((bin) => bin.answers),
           valueFormatter: (value: number | null) => `${String(value ?? 0)} answers`
         }))}
       />
-    </>
+    </Paper>
   )
 }

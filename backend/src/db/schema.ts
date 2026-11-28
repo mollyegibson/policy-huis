@@ -145,6 +145,8 @@ export const evaluationChecks = app.table(
       .references(() => evaluationComparisons.comparisonId),
     checkName: text("check_name").notNull(),
     label: text("label").notNull(),
+    /** Null for a comparison posted before checks carried a failure wording. */
+    failedLabel: text("failed_label"),
     description: text("description").notNull()
   },
   (table) => [primaryKey({ columns: [table.comparisonId, table.checkName] })]

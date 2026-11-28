@@ -42,8 +42,13 @@ export const comparison = (answers: ReadonlyArray<PostedAnswer>, overrides: { re
       }
     ],
     checks: [
-      { name: "completed", label: "Answered", description: "The answer completed." },
-      { name: "citesFigures", label: "Cites its figures", description: "Every figure has a citation." }
+      { name: "completed", label: "Answered", failedLabel: "Was cut off", description: "The answer completed." },
+      {
+        name: "citesFigures",
+        label: "Cites its figures",
+        failedLabel: "Stated a figure without a source",
+        description: "Every figure has a citation."
+      }
     ],
     answers
   })

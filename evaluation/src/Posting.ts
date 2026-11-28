@@ -98,8 +98,9 @@ const comparisonFileFor = Effect.fn("Posting.comparisonFileFor")(function* (
 })
 
 /**
- * Posts a finished run's comparison, from its folder's `results.json` and `comparison.json`, to the backend. The
- * backend stores a comparison once, so posting a folder again changes nothing.
+ * Posts a finished run's comparison, from its folder's `results.json` and `comparison.json`, to the backend, and lists
+ * the answers whose requests the backend has no record of. The backend stores a comparison once, so posting a folder
+ * again changes nothing.
  */
 export const postFolder = Effect.fn("Posting.postFolder")(function* (
   folder: string,
@@ -130,5 +131,11 @@ export const postFolder = Effect.fn("Posting.postFolder")(function* (
   yield* Console.log(
     `Posted comparison ${received.comparisonId}: ${String(answers.length)} answers, ${String(passed)} passed`
   )
+  for (const requestId of received.unrecordedRequests) {
+    const answer = answers.find((each) => each.requestId === requestId)
+    yield* Console.log(
+      `The backend has no record of request ${requestId}${answer === undefined ? "" : ` (${answer.configuration}, ${answer.questionId})`}, so its answer has no energy estimate`
+    )
+  }
   return received.comparisonId
 })

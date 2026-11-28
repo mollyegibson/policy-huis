@@ -149,7 +149,14 @@ describe("toProviderResponse", () => {
         message: null,
         unavailableServers: [],
         model: { configuration: "frontier", modelId: "claude-opus-5-5" },
-        usage: { inputTokens: 900, outputTokens: 120, cacheReadTokens: 300, cacheWriteTokens: 0, reasoningTokens: null }
+        usage: {
+          inputTokens: 900,
+          outputTokens: 120,
+          cacheReadTokens: 300,
+          cacheWriteTokens: 0,
+          reasoningTokens: null
+        },
+        energy: null
       })
     ]
     const response = toProviderResponse(foldAnswer(events))
@@ -184,7 +191,8 @@ describe("toProviderResponse", () => {
       message: null,
       unavailableServers: ["sf-data"],
       model: { configuration: "local", modelId: "gpt-oss:20b" },
-      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null }
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null },
+      energy: null
     })
     expect(toProviderResponse(foldAnswer([unavailable])).error).toBe("Unavailable: sf-data")
   })

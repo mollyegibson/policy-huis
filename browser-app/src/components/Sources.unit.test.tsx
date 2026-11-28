@@ -53,7 +53,7 @@ describe("Sources", () => {
     const html = render(`C [${provision.citationId}].`)
     expect(html).toContain("Sec. 37.9(a)(8)")
     expect(html).toContain("The landlord seeks to recover possession in good faith")
-    expect(html).toContain("version 2026-06-29")
+    expect(html).toContain("Jun 29, 2026")
   })
 
   it("shows a Dutch citation's jurisdiction and labels its quote as machine-translated", () => {

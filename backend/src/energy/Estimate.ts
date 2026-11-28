@@ -51,52 +51,28 @@ export const estimateAnswer = (tokens: AnswerTokens, factors: Factors, config: E
   }
 }
 
-/** The `q` quantile of sorted values, interpolating linearly between the two nearest (Hyndman and Fan's type 7). */
-export const quantile = (sorted: ReadonlyArray<number>, q: number): number => {
-  if (sorted.length === 0) return Number.NaN
-  const position = (sorted.length - 1) * q
-  const below = Math.floor(position)
-  const lower = sorted[below] ?? Number.NaN
-  const upper = sorted[Math.min(below + 1, sorted.length - 1)] ?? lower
-  return lower + (upper - lower) * (position - below)
-}
-
-const sortedOf = (values: ReadonlyArray<number>) => [...values].sort((a, b) => a - b)
-
 /** A run's energy over its estimated answers, before it is labelled with its source. */
 export interface RunTotals {
-  readonly medianWh: number
-  readonly quartile1Wh: number
-  readonly quartile3Wh: number
-  readonly medianLowWh: number
-  readonly medianHighWh: number
   readonly totalWh: number
-  readonly perPassingAnswerWh: number | null
+  readonly totalLowWh: number
+  readonly totalHighWh: number
   readonly answersEstimated: number
   readonly answersWithoutCacheSplit: number
 }
 
-/**
- * A run's aggregates: the median and quartiles of its answers' estimates, the median of their low and high values,
- * the total, and the total per answer that passed every check (`passed`, null when none did); null when no answer
- * was estimated.
- */
-export const summarizeRun = (estimates: ReadonlyArray<AnswerEnergy>, passed: number): RunTotals | null => {
-  if (estimates.length === 0) return null
-  const values = sortedOf(estimates.map((estimate) => estimate.wh))
-  const totalWh = values.reduce((sum, value) => sum + value, 0)
-  return {
-    medianWh: quantile(values, 0.5),
-    quartile1Wh: quantile(values, 0.25),
-    quartile3Wh: quantile(values, 0.75),
-    medianLowWh: quantile(sortedOf(estimates.map((estimate) => estimate.lowWh)), 0.5),
-    medianHighWh: quantile(sortedOf(estimates.map((estimate) => estimate.highWh)), 0.5),
-    totalWh,
-    perPassingAnswerWh: passed === 0 ? null : totalWh / passed,
-    answersEstimated: estimates.length,
-    answersWithoutCacheSplit: estimates.filter((estimate) => !estimate.cacheSplit).length
-  }
-}
+const sum = (values: ReadonlyArray<number>) => values.reduce((total, value) => total + value, 0)
+
+/** A run's totals at the factors' mean, low and high, and its counts of answers; null when none was estimated. */
+export const summarizeRun = (estimates: ReadonlyArray<AnswerEnergy>): RunTotals | null =>
+  estimates.length === 0
+    ? null
+    : {
+        totalWh: sum(estimates.map((estimate) => estimate.wh)),
+        totalLowWh: sum(estimates.map((estimate) => estimate.lowWh)),
+        totalHighWh: sum(estimates.map((estimate) => estimate.highWh)),
+        answersEstimated: estimates.length,
+        answersWithoutCacheSplit: estimates.filter((estimate) => !estimate.cacheSplit).length
+      }
 
 /** A "nice" step at or above `rough`: 1, 2, 2.5 or 5 times a power of ten. */
 const niceStep = (rough: number): number => {

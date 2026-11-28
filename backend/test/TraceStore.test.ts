@@ -1,6 +1,6 @@
-import { describe, expect, layer } from "@effect/vitest"
+import { describe, expect, it, layer } from "@effect/vitest"
 import { PostgreSqlContainer } from "@testcontainers/postgresql"
-import { Context, Duration, Effect, Layer, Redacted } from "effect"
+import { Context, Duration, Effect, Fiber, Layer, Redacted } from "effect"
 import pg from "pg"
 
 import type { AgentConfigFile } from "../src/config/AgentConfig.ts"
@@ -37,7 +37,7 @@ const query = (url: string, text: string) =>
     (client) => Effect.promise(() => client.end())
   )
 
-/** Synthetic settings; the trace store reads only `trace.writeTimeout`. */
+/** Synthetic settings; the trace store reads only `trace`. */
 const CONFIG: AgentConfigFile = {
   model: {
     default: "local",
@@ -69,20 +69,20 @@ const CONFIG: AgentConfigFile = {
     reconnectMaxDelay: Duration.millis(10)
   },
   api: { keepaliveInterval: Duration.seconds(1) },
-  trace: { writeTimeout: Duration.seconds(5) },
+  trace: { writeTimeout: Duration.seconds(5), writeRetries: 0, writeRetryBaseDelay: Duration.millis(10) },
   prompt: { file: "unused", version: "test" }
 }
 
-/** Writes `record` with a trace store on `url`. */
-const write = (url: string, written: TraceRecord) =>
+/** Writes `record` with a trace store on `url`, under `config`. */
+const write = (url: string, written: TraceRecord, config: AgentConfigFile = CONFIG) =>
   Effect.gen(function* () {
     const store = yield* TraceStore
     return yield* store.write(written)
-  }).pipe(Effect.provide(storeFor(url)))
+  }).pipe(Effect.provide(storeFor(url, config)))
 
-const storeFor = (url: string) =>
+const storeFor = (url: string, config: AgentConfigFile) =>
   TraceStore.layer.pipe(
-    Layer.provide(Layer.succeed(AgentConfig, CONFIG)),
+    Layer.provide(Layer.succeed(AgentConfig, config)),
     Layer.provide(Layer.succeed(AppDatabaseConfig, { url: Redacted.make(url) }))
   )
 
@@ -112,7 +112,35 @@ const record = (requestId: string, trace: Trace): TraceRecord => ({
   trace
 })
 
+/** `CONFIG` retrying a failed write up to five times, from 200 milliseconds. */
+const RETRYING: AgentConfigFile = {
+  ...CONFIG,
+  trace: { ...CONFIG.trace, writeRetries: 5, writeRetryBaseDelay: Duration.millis(200) }
+}
+
 layer(Database.layer, { timeout: 120_000 })("app schema", (it) => {
+  it.effect("writes nothing, and succeeds, when the request is already written", () =>
+    Effect.gen(function* () {
+      const url = yield* Database
+      yield* runMigrations(Redacted.make(url))
+      const requestId = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
+      const written = record(requestId, {
+        ...emptyTrace,
+        steps: 1,
+        outcome: "answered",
+        toolCalls: [call("33333333-3333-4333-8333-333333333333", 0)]
+      })
+      yield* write(url, written)
+      yield* write(url, written)
+      const rows = yield* query(
+        url,
+        `SELECT (SELECT count(*)::int FROM app.requests WHERE request_id = '${requestId}') AS requests,
+                (SELECT count(*)::int FROM app.tool_calls WHERE request_id = '${requestId}') AS calls`
+      )
+      expect(rows).toEqual([{ requests: 1, calls: 1 }])
+    })
+  )
+
   it.effect("writes calls whose provider reused a call ID across steps", () =>
     Effect.gen(function* () {
       const url = yield* Database
@@ -176,6 +204,29 @@ layer(Database.layer, { timeout: 120_000 })("app schema", (it) => {
       )
       expect(rows).toEqual([{ cache_read_tokens: 900, cache_write_tokens: null, reasoning_tokens: 12 }])
     })
+  )
+})
+
+describe("TraceStore retrying", () => {
+  it.live(
+    "retries a failed write until the database accepts it",
+    () =>
+      Effect.gen(function* () {
+        const url = yield* Database
+        yield* query(url, "CREATE DATABASE retried")
+        const retried = url.replace(/\/[^/?]+(\?|$)/, "/retried$1")
+        const requestId = "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c"
+        const writing = yield* Effect.forkChild(write(retried, record(requestId, emptyTrace), RETRYING))
+        yield* Effect.sleep(Duration.millis(100))
+        yield* runMigrations(Redacted.make(retried))
+        yield* Fiber.join(writing)
+        const rows = yield* query(
+          retried,
+          `SELECT count(*)::int AS n FROM app.requests WHERE request_id = '${requestId}'`
+        )
+        expect(rows).toEqual([{ n: 1 }])
+      }).pipe(Effect.provide(Database.layer)),
+    120_000
   )
 })
 

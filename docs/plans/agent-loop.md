@@ -61,7 +61,7 @@ Declared choices live in `backend/config/agent.yaml`, reviewed by pull request; 
 | Field | Meaning | Value |
 |---|---|---|
 | `model.default` | The configuration that answers a question that names none: `local`, `same_model_cloud`, `open_cloud` or `frontier` | `open_cloud` |
-| `model.offered` | The configurations a question may name, in the order the browser app lists them; each needs its API key in `backend/.env`, except `local` | `[local, open_cloud, frontier]` |
+| `model.offered` | The configurations a question may name, in the order the browser app lists them; each needs its API key in `backend/.env`, except `local` | `[open_cloud, frontier]`; `local` stays configured but has not been offered since November 28, 2026 |
 | `model.configurations.<key>` | For each configuration: its `provider` (`openai-compat` or `anthropic`), the `label` the browser app shows for it, its model ID (and base URL, for `openai-compat`), no keys, and the limits below, which depend on the model | Per configuration |
 | `model.configurations.<key>.effort` | For an `anthropic` configuration: `low`, `medium` or `high`, sent as `output_config.effort`. Claude thinks on every turn; effort is how much | frontier: `low` |
 | `model.configurations.<key>.contextTokens` | The context the loop allows the model: its published context length or less; a local runtime is started with the same value (see the [README](../../README.md#running-locally)) | 250,000 for the cloud configurations; 32,000 for `local` |
@@ -80,7 +80,9 @@ Declared choices live in `backend/config/agent.yaml`, reviewed by pull request; 
 | `tools.callTimeout` | Longest one MCP tool call may take | To decide |
 | `tools.reconnectBaseDelay`, `tools.reconnectMaxDelay` | The exponential backoff for reconnecting to a server that could not be reached: the first delay, and the longest | 1 second, 1 minute |
 | `api.keepaliveInterval` | Longest the event stream goes without an event; a `Keepalive` is sent when nothing else has been | Below the shortest idle timeout between the browser and the backend (Cloudflare's, see [Streaming to the browser](#streaming-to-the-browser)) |
-| `trace.writeTimeout` | Longest a trace write may take, including connecting to the `app` database; the pool's connection and query timeouts are set to the same value | 10 seconds, provisional |
+| `trace.writeTimeout` | Longest one attempt at a trace write may take, including connecting to the `app` database; the pool's connection and query timeouts are set to the same value | 10 seconds, provisional |
+| `trace.writeRetries` | Retries of a failed trace write before it is given up and logged | 3 |
+| `trace.writeRetryBaseDelay` | First delay of the exponential backoff between trace-write retries | 2 seconds |
 | `prompt.file`, `prompt.version` | The system prompt file and its version, recorded in every trace | `backend/prompts/system.v3.md`, `v3` |
 
 `backend/config/servers.yaml` is the server directory, and the only place a deployment names its cities: for each server, its `name` (for example `sf-data`), `label` (`SF Data`, shown in the browser app beside each of its lookups), `url` (`http://<host>:<port>/mcp`), tool `prefix` (`sf_data_`) and, optionally, `enabled: false`, which keeps a server listed without connecting to it. Each cloud model configuration's API key is named `<CONFIGURATION>_API_KEY` (see `config/BackendConfig.ts` above); `backend/.env.example` lists every variable.
@@ -137,7 +139,7 @@ sequenceDiagram
         M-->>L: finish (usage)
     end
     L-->>B: TextChunk (the answering turn's text)
-    L-->>B: Complete { requestId, outcome, unavailableServers, model, usage }
+    L-->>B: Complete { requestId, outcome, unavailableServers, model, usage, energy }
     A->>T: write trace folded from the events (after the stream ends, in the background)
 ```
 
@@ -210,7 +212,7 @@ finalTurn(prompt, notice, failure):
   timedTurn(Prompt.concat(prompt, notice), final: true), answering with the limit's outcome and failure
 ```
 
-`Agent` drops the internal events and turns `Finished` into `QuestionEnded { requestId, outcome, message, unavailableServers, model, usage }`; the handler turns that into `Complete` and merges in keepalives (see [Streaming to the browser](#streaming-to-the-browser)).
+`Agent` drops the internal events and turns `Finished` into `QuestionEnded { requestId, outcome, message, unavailableServers, model, usage, energy }`, with `energy` from `EnergyEstimator` ([Energy Estimates Plan](energy.md#under-each-answer)); the handler turns that into `Complete` and merges in keepalives (see [Streaming to the browser](#streaming-to-the-browser)).
 
 - **One step** is one `LanguageModel.streamText` call: one model turn plus the resolution of the tool calls it makes.
 - **The next step's prompt** is this step's prompt plus this step's output: `Prompt.fromResponseParts` turns the step's parts into an assistant message (its text and tool calls) and a tool message (the tool results).
@@ -376,7 +378,7 @@ The UUID is a version 5 UUID (the `uuid` package) of the provider's ID within a 
 
 ## Traces
 
-When the stream ends, `TraceStore` writes the `app.requests` row and its `app.tool_calls` rows in one transaction with Drizzle, on a fiber forked into the `Agent` layer's scope. An `HttpApi` response does not end until its stream's finalizers have run, so a write in `Stream.ensuring` would hold the browser's connection open, and before the permit was released it would also turn away every other question, while Neon woke or for as long as an unreachable database took to fail. The write fails after `trace.writeTimeout`, and the pool's connection and query timeouts are set to the same value; a failed write is logged and the answer is unaffected. Writes still running when the server stops are interrupted. A tool call whose end was never recorded has a null `latency_ms`, not 0. A tool call that never finished, because the question was cancelled mid-call, has no outcome or result and is not written. The rows come from the folded events (see [Loop events and the trace](#loop-events-and-the-trace)): the question, model configuration and model ID, prompt version, outcome, steps, model retries, the raw error if any, unavailable servers, token usage (input and output totals, and the cache-read, cache-write and reasoning counts, each null when a step's provider did not report it), latency, the answer text, and each tool call with its arguments, `structuredContent` and latency. Tool latency is kept apart from model time, so a database waking from Neon's scale-to-zero shows up in the tool calls rather than as slower generation. The evaluation reads citations from those results and markers from the answer text. The token counts are what the [Energy Estimates Plan](energy.md#step-1-record-the-token-split) estimates from.
+When the stream ends, `TraceStore` writes the `app.requests` row and its `app.tool_calls` rows in one transaction with Drizzle, on a fiber forked into the `Agent` layer's scope. An `HttpApi` response does not end until its stream's finalizers have run, so a write in `Stream.ensuring` would hold the browser's connection open, and before the permit was released it would also turn away every other question, while Neon woke or for as long as an unreachable database took to fail. An attempt fails after `trace.writeTimeout`, and the pool's connection and query timeouts are set to the same value; a failed attempt is logged and retried up to `trace.writeRetries` times with exponential backoff from `trace.writeRetryBaseDelay`, and a write that still fails is logged and the answer is unaffected. The write is idempotent: the request row is inserted with `ON CONFLICT DO NOTHING`, and a retry that finds it written, because an attempt committed after it timed out, writes nothing more. A lost trace also costs its answer's energy estimate in an evaluation comparison, which stores the answer without its request ([Energy Estimates Plan](energy.md#step-4-evaluation-results-in-app)). Writes still running when the server stops are interrupted. A tool call whose end was never recorded has a null `latency_ms`, not 0. A tool call that never finished, because the question was cancelled mid-call, has no outcome or result and is not written. The rows come from the folded events (see [Loop events and the trace](#loop-events-and-the-trace)): the question, model configuration and model ID, prompt version, outcome, steps, model retries, the raw error if any, unavailable servers, token usage (input and output totals, and the cache-read, cache-write and reasoning counts, each null when a step's provider did not report it), latency, the answer text, and each tool call with its arguments, `structuredContent` and latency. Tool latency is kept apart from model time, so a database waking from Neon's scale-to-zero shows up in the tool calls rather than as slower generation. The evaluation reads citations from those results and markers from the answer text. The token counts are what the [Energy Estimates Plan](energy.md#step-1-record-the-token-split) estimates from.
 
 ## The system prompt
 
@@ -438,7 +440,7 @@ event: message
 data: {"_tag":"TextChunk","text":"… [sf_data.development_pipeline@2026-08-28#3f9a1c0e7b2d4a6f]"}
 
 event: message
-data: {"_tag":"Complete","requestId":"…","outcome":"answered","message":null,"unavailableServers":[],"model":{"configuration":"open_cloud","modelId":"deepseek/deepseek-v4-flash-0731"},"usage":{"inputTokens":9120,"outputTokens":410,"cacheReadTokens":6400,"cacheWriteTokens":null,"reasoningTokens":0}}
+data: {"_tag":"Complete","requestId":"…","outcome":"answered","message":null,"unavailableServers":[],"model":{"configuration":"open_cloud","modelId":"deepseek/deepseek-v4-flash-0731"},"usage":{"inputTokens":9120,"outputTokens":410,"cacheReadTokens":6400,"cacheWriteTokens":null,"reasoningTokens":0},"energy":{"wh":0.21,"cleerRelease":"CLEER-Text-0926","cleerModel":"deepseek-v4-flash","caiecVersion":"CAIEC-0926"}}
 ```
 
 The example's values are illustrative only, not data.

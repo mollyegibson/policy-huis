@@ -1,23 +1,24 @@
 import { Schema } from "effect"
 
 import type { ComparedRun } from "@policyhuis/protocol/EvaluationsApi"
-import { LatestComparison } from "@policyhuis/protocol/EvaluationsApi"
+import { LatestComparison, QuestionDetail } from "@policyhuis/protocol/EvaluationsApi"
 
-/** Synthetic energy aggregates around a median of `medianWh`; made up, never from CLEER's factors. */
-export const energyFixture = (medianWh: number) => ({
-  medianWh,
-  quartile1Wh: medianWh * 0.8,
-  quartile3Wh: medianWh * 1.3,
-  medianLowWh: medianWh * 0.9,
-  medianHighWh: medianWh * 1.1,
-  totalWh: medianWh * 2.2,
-  perPassingAnswerWh: medianWh * 2.2,
+/** Synthetic energy figures around a mean of `perAnswerWh` per answer; made up, never from CLEER's factors. */
+export const energyFixture = (perAnswerWh: number, range = 0) => ({
+  total: { wh: perAnswerWh * 2, lowWh: perAnswerWh * 2 * (1 - range), highWh: perAnswerWh * 2 * (1 + range) },
+  perAnswer: { wh: perAnswerWh, lowWh: perAnswerWh * (1 - range), highWh: perAnswerWh * (1 + range) },
+  perCorrectAnswer: {
+    wh: perAnswerWh * 2,
+    lowWh: perAnswerWh * 2 * (1 - range),
+    highWh: perAnswerWh * 2 * (1 + range)
+  },
   answersEstimated: 2,
   answersWithoutCacheSplit: 0,
-  cachedInputShare: 0.5,
+  tokensPerAnswer: 1000,
+  cachedInputShare: 0.65,
   histogram: [
-    { fromWh: 0, toWh: 0.5, answers: 1 },
-    { fromWh: 0.5, toWh: 1, answers: 1 }
+    { fromWh: 0, toWh: 0.2, answers: 1 },
+    { fromWh: 0.2, toWh: 0.4, answers: 1 }
   ],
   cleerRelease: "TEST-01",
   cleerModel: "model-a",
@@ -25,67 +26,144 @@ export const energyFixture = (medianWh: number) => ({
   cacheReadRatio: 0.1
 })
 
-/** A synthetic run of `configuration` with `passed` of `answers` passing; every other count is a plain default. */
+/** A synthetic run of `configuration` with `passed` of `answers` passing. */
 export const run = (configuration: string, passed: number, answers: number, overrides: Partial<ComparedRun> = {}) => ({
-  evaluationRunId:
-    configuration === "open_cloud" ? "7c2d9e4f-1a2b-4c3d-8e9f-0a1b2c3d4e5f" : "8d3e0f5a-2b3c-4d4e-9f0a-1b2c3d4e5f60",
   configuration,
-  label: configuration === "open_cloud" ? "Larger open model in the cloud" : "Frontier model in the cloud",
+  label: configuration === "open_cloud" ? "Open Model" : "Frontier Model",
   modelId: configuration === "open_cloud" ? "deepseek/deepseek-v4-flash-0731" : "claude-opus-5-5",
-  promptVersions: ["v3"],
-  modelSettings: [
-    configuration === "open_cloud" ? { reasoning: { effort: "none" }, requireFirstLookup: true } : { effort: "low" }
-  ],
   answers,
   passed,
   errors: 0,
-  checks: [
-    { check: "completed", passed: answers, applied: answers },
-    { check: "citesFigures", passed, applied: answers }
-  ],
-  energy: energyFixture(configuration === "open_cloud" ? 0.3 : 0.5),
+  passRate: answers === 0 ? null : passed / answers,
+  energy: configuration === "open_cloud" ? energyFixture(0.14) : energyFixture(0.33, 0.2),
   ...overrides
 })
 
 /** A synthetic comparison of two questions asked of both cloud configurations, which differ on the first. */
 export const comparisonFixture = (
-  runs: ReadonlyArray<ComparedRun> = [run("open_cloud", 1, 2), run("frontier", 2, 2)]
+  runs: ReadonlyArray<ComparedRun> = [run("open_cloud", 1, 2), run("frontier", 2, 2)],
+  overrides: Partial<Record<keyof LatestComparison, unknown>> = {}
 ) =>
   Schema.decodeUnknownSync(LatestComparison)({
     comparisonId: "21c31bef-7b56-4931-8f4d-686a574430da",
     startedAt: "2026-11-27T16:48:08.000Z",
     commit: "abc123",
     repeat: 1,
-    sets: [{ prefix: "sf", city: "San Francisco", questionCount: 2 }],
+    questionCount: 2,
     checks: [
-      { name: "completed", label: "Finished its answer", description: "The answer ended normally." },
-      { name: "citesFigures", label: "Backs its figures with a source", description: "Every figure is cited." }
+      {
+        name: "expectedFacts",
+        label: "Gave the right facts",
+        failedLabel: "Missed a fact it needed",
+        description: "Each fact appears."
+      }
     ],
     runs,
+    versus: {
+      candidate: "open_cloud",
+      baseline: "frontier",
+      perCorrectAnswer: { change: -0.59, low: -0.65, high: -0.48 },
+      total: { change: -0.59, low: -0.65, high: -0.48 },
+      accuracy: "tied",
+      errorDifference: 1,
+      baselineTokensRatio: 2.4,
+      monthlySavings: [
+        { answers: 1000, wh: 360, phoneCharges: 19 },
+        { answers: 10000, wh: 3600, phoneCharges: 189 }
+      ]
+    },
+    conditions: [{ name: "Model", values: runs.map((each) => each.modelId), differs: true }],
+    warnings: [],
     questions: [
-      {
-        questionId: "sf-rent-02",
-        set: "sf",
-        type: "rule",
-        question: "How often can my rent go up?",
-        results: runs.map((each) => ({
-          configuration: each.configuration,
-          asked: 1,
-          passed: 1,
-          errors: 0,
-          failedChecks: []
-        }))
-      },
       {
         questionId: "sf-rent-01",
         set: "sf",
         type: "rule + data",
         question: "Can my landlord raise my rent by 10%?",
-        results: runs.map((each) =>
-          each.configuration === "open_cloud"
-            ? { configuration: each.configuration, asked: 1, passed: 0, errors: 0, failedChecks: ["citesFigures"] }
-            : { configuration: each.configuration, asked: 1, passed: 1, errors: 0, failedChecks: [] }
-        )
+        results: [
+          {
+            configuration: "open_cloud",
+            verdict: "failed",
+            asked: 1,
+            passed: 0,
+            errors: 0,
+            wh: 0.12,
+            failures: ["Missed a fact it needed"]
+          },
+          { configuration: "frontier", verdict: "passed", asked: 1, passed: 1, errors: 0, wh: 0.31, failures: [] }
+        ],
+        differs: true,
+        failedIn: ["open_cloud"],
+        errored: false
+      },
+      {
+        questionId: "sf-rent-02",
+        set: "sf",
+        type: "rule",
+        question: "How often can my rent go up?",
+        results: [
+          { configuration: "open_cloud", verdict: "passed", asked: 1, passed: 1, errors: 0, wh: 0.16, failures: [] },
+          { configuration: "frontier", verdict: "passed", asked: 1, passed: 1, errors: 0, wh: 0.35, failures: [] }
+        ],
+        differs: false,
+        failedIn: [],
+        errored: false
+      }
+    ],
+    questionTallies: {
+      all: 2,
+      differ: 1,
+      errored: 0,
+      failedIn: [
+        { configuration: "open_cloud", questions: 1 },
+        { configuration: "frontier", questions: 0 }
+      ]
+    },
+    phoneCharge: { wh: 19, source: "Test source", url: "https://example.org" },
+    ...overrides
+  })
+
+/** A synthetic question's answers: the open model's failed, the frontier model's passed. */
+export const questionDetailFixture = () =>
+  Schema.decodeUnknownSync(QuestionDetail)({
+    questionId: "sf-rent-01",
+    question: "Can my landlord raise my rent by 10%?",
+    answers: [
+      {
+        configuration: "open_cloud",
+        attempt: 1,
+        outcome: "failed",
+        wh: 0.12,
+        text: "Only by the allowable increase.",
+        citations: [],
+        error: null,
+        checks: [
+          {
+            check: "expectedFacts",
+            pass: false,
+            label: "Missed a fact it needed",
+            description: "Each fact appears.",
+            reason: "Missing: 1.6%"
+          }
+        ]
+      },
+      {
+        configuration: "frontier",
+        attempt: 1,
+        outcome: "passed",
+        wh: 0.31,
+        text: "No: the allowable increase is 1.6%.",
+        citations: [],
+        error: null,
+        checks: [
+          {
+            check: "expectedFacts",
+            pass: true,
+            label: "Gave the right facts",
+            description: "Each fact appears.",
+            reason: null
+          }
+        ]
       }
     ]
   })

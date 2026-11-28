@@ -93,9 +93,24 @@ export const Usage = Schema.Struct({
 export type Usage = typeof Usage.Type
 
 /**
+ * An answer's estimated facility energy in watt-hours, from its token counts and the per-token factors of the CLEER
+ * model the backend estimates its model as (`cleerModel`, from the Sustainable AI Group's release `cleerRelease`),
+ * turned into facility energy with SAIG's method `caiecVersion`, at the factors' mean.
+ */
+export const EnergyEstimate = Schema.Struct({
+  wh: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  cleerRelease: Schema.String,
+  cleerModel: Schema.String,
+  caiecVersion: Schema.String
+})
+export type EnergyEstimate = typeof EnergyEstimate.Type
+
+/**
  * The last event of every stream that is not interrupted. `message` explains, for the user, why an answer is
  * incomplete, and is null when answered; `unavailableServers` names the data servers that could not be reached;
- * `model` is the model configuration that answered and its model ID; `usage` is the tokens the model read and wrote.
+ * `model` is the model configuration that answered and its model ID; `usage` is the tokens the model read and wrote;
+ * `energy` is their estimated energy, null for a configuration the backend does not estimate or when its factors are
+ * not loaded.
  */
 export class Complete extends Schema.TaggedClass<Complete>()("Complete", {
   requestId: Schema.String.pipe(Schema.check(Schema.isUUID())),
@@ -103,7 +118,8 @@ export class Complete extends Schema.TaggedClass<Complete>()("Complete", {
   message: Schema.NullOr(Schema.String),
   unavailableServers: Schema.Array(Schema.String),
   model: Schema.Struct({ configuration: Schema.String, modelId: Schema.String }),
-  usage: Usage
+  usage: Usage,
+  energy: Schema.NullOr(EnergyEstimate)
 }) {}
 
 export const AgentStreamEvent = Schema.Union([TextChunk, LookupStarted, LookupEnded, Sources, Keepalive, Complete])
