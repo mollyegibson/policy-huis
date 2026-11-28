@@ -1,6 +1,11 @@
-import { Schema } from "effect"
+import { createHash } from "node:crypto"
+import { join } from "node:path"
+
+import { Effect, FileSystem, Schema } from "effect"
 
 import { loadYaml } from "@policyhuis/node-config"
+
+import { EvaluationFailed } from "./EvaluationFailed.ts"
 
 const Words = Schema.NonEmptyArray(Schema.NonEmptyString)
 
@@ -64,5 +69,47 @@ export const QuestionFile = Schema.Struct({
 )
 export type QuestionFile = typeof QuestionFile.Type
 
+/**
+ * The sets a run asks: those whose prefix `requested` names, in their own order, or every set when it names none.
+ * `unknown` lists the requested prefixes no set declares.
+ */
+export const selectSets = (
+  sets: ReadonlyArray<QuestionFile>,
+  requested: ReadonlyArray<string> | undefined
+): { readonly selected: ReadonlyArray<QuestionFile>; readonly unknown: ReadonlyArray<string> } =>
+  requested === undefined
+    ? { selected: sets, unknown: [] }
+    : {
+        selected: sets.filter((set) => requested.includes(set.prefix)),
+        unknown: requested.filter((prefix) => !sets.some((set) => set.prefix === prefix))
+      }
+
 /** Reads and decodes a question file; anything invalid is a `ConfigFileError` naming the file. */
 export const loadQuestions = loadYaml(QuestionFile)
+
+/** A question file as read, with the SHA-256 of its bytes, so a comparison records exactly which file it asked. */
+export interface LoadedSet {
+  readonly set: QuestionFile
+  readonly sha256: string
+}
+
+/** Every city's question file in `directory`, in file-name order, refusing an ID two files share. */
+export const loadQuestionSets = Effect.fn("Questions.loadQuestionSets")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem
+  const names = (yield* fs.readDirectory(directory)).filter((name) => name.endsWith(".yaml")).sort()
+  if (names.length === 0) return yield* new EvaluationFailed({ message: `${directory} holds no .yaml file` })
+  const sets = yield* Effect.forEach(names, (name) =>
+    Effect.gen(function* () {
+      const path = join(directory, name)
+      const bytes = yield* fs.readFile(path)
+      const set = yield* loadQuestions(path)
+      const loaded: LoadedSet = { set, sha256: createHash("sha256").update(bytes).digest("hex") }
+      return loaded
+    })
+  )
+  const ids = sets.flatMap(({ set }) => set.questions.map((question) => question.id))
+  const repeated = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))]
+  return repeated.length === 0
+    ? sets
+    : yield* new EvaluationFailed({ message: `Question IDs two files share: ${repeated.join(", ")}` })
+})

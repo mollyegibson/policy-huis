@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 
 import { Citation } from "./Citation.ts"
+import { EvaluationsApi } from "./EvaluationsApi.ts"
 
 /**
  * One question. `model` names the model configuration to answer it, as `GET /api/v1/models` lists them; without it,
@@ -65,7 +66,10 @@ export class LookupEnded extends Schema.TaggedClass<LookupEnded>()("LookupEnded"
   error: Schema.NullOr(Schema.String)
 }) {}
 
-/** The citations the backend read from a lookup's result; each `citationId` is sent once per question. */
+/**
+ * The citations the backend read from a lookup's result. A `citationId` is sent again in a question only with a
+ * fuller quote, such as a provision's full text after the first sentence an outline quoted; it replaces the earlier one.
+ */
 export class Sources extends Schema.TaggedClass<Sources>()("Sources", {
   lookupId: LookupId,
   citations: Schema.Array(Citation)
@@ -75,10 +79,23 @@ export class Sources extends Schema.TaggedClass<Sources>()("Sources", {
 export class Keepalive extends Schema.TaggedClass<Keepalive>()("Keepalive", {}) {}
 
 /**
+ * The tokens the model read and wrote over every step of a question. `inputTokens` includes the cache reads and
+ * writes, and `outputTokens` the reasoning. `cacheReadTokens`, `cacheWriteTokens` and `reasoningTokens` are null when
+ * the provider did not report them for every step; Claude reports no separate reasoning count.
+ */
+export const Usage = Schema.Struct({
+  inputTokens: Schema.Int,
+  outputTokens: Schema.Int,
+  cacheReadTokens: Schema.NullOr(Schema.Int),
+  cacheWriteTokens: Schema.NullOr(Schema.Int),
+  reasoningTokens: Schema.NullOr(Schema.Int)
+})
+export type Usage = typeof Usage.Type
+
+/**
  * The last event of every stream that is not interrupted. `message` explains, for the user, why an answer is
  * incomplete, and is null when answered; `unavailableServers` names the data servers that could not be reached;
- * `model` is the model configuration that answered and its model ID; `usage` is the tokens the model read and wrote
- * over every step, thinking included.
+ * `model` is the model configuration that answered and its model ID; `usage` is the tokens the model read and wrote.
  */
 export class Complete extends Schema.TaggedClass<Complete>()("Complete", {
   requestId: Schema.String.pipe(Schema.check(Schema.isUUID())),
@@ -86,7 +103,7 @@ export class Complete extends Schema.TaggedClass<Complete>()("Complete", {
   message: Schema.NullOr(Schema.String),
   unavailableServers: Schema.Array(Schema.String),
   model: Schema.Struct({ configuration: Schema.String, modelId: Schema.String }),
-  usage: Schema.Struct({ inputTokens: Schema.Int, outputTokens: Schema.Int })
+  usage: Usage
 }) {}
 
 export const AgentStreamEvent = Schema.Union([TextChunk, LookupStarted, LookupEnded, Sources, Keepalive, Complete])
@@ -147,4 +164,8 @@ export const ModelsApi = HttpApiGroup.make("models").add(
 )
 
 /** The backend's API; every path is under `/api/v1`, so a later breaking change can live beside it as `/api/v2`. */
-export const PolicyHuisApi = HttpApi.make("policyhuis").add(QuestionsApi).add(ModelsApi).prefix("/api/v1")
+export const PolicyHuisApi = HttpApi.make("policyhuis")
+  .add(QuestionsApi)
+  .add(ModelsApi)
+  .add(EvaluationsApi)
+  .prefix("/api/v1")

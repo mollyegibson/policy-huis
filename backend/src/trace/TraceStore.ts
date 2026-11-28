@@ -100,6 +100,9 @@ const insertTrace = async (db: Database, record: TraceRecord) => {
     unavailableServers: [...record.unavailableServers],
     inputTokens: trace.inputTokens,
     outputTokens: trace.outputTokens,
+    cacheReadTokens: trace.cacheReadTokens,
+    cacheWriteTokens: trace.cacheWriteTokens,
+    reasoningTokens: trace.reasoningTokens,
     latencyMs: record.latencyMs,
     answerText: trace.answerText
   })

@@ -28,6 +28,10 @@ export interface Trace {
   readonly answerText: string
   readonly inputTokens: number
   readonly outputTokens: number
+  /** Summed over the steps; null when any step's provider did not report it. */
+  readonly cacheReadTokens: number | null
+  readonly cacheWriteTokens: number | null
+  readonly reasoningTokens: number | null
   readonly toolCalls: ReadonlyArray<ToolCallTrace>
   readonly outcome: Outcome | null
   readonly failure: Failure | null
@@ -40,10 +44,17 @@ export const emptyTrace: Trace = {
   answerText: "",
   inputTokens: 0,
   outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  reasoningTokens: 0,
   toolCalls: [],
   outcome: null,
   failure: null
 }
+
+/** Adds a step's count to the sum so far; an unreported count makes the sum unknown. */
+const addReported = (sum: number | null, count: number | undefined): number | null =>
+  sum === null || count === undefined ? null : sum + count
 
 const updateCall = (trace: Trace, callId: string, update: (call: ToolCallTrace) => ToolCallTrace): Trace => ({
   ...trace,
@@ -58,7 +69,10 @@ export const foldTrace = (trace: Trace, event: LoopEvent): Trace => {
       return {
         ...trace,
         inputTokens: trace.inputTokens + (event.inputTokens ?? 0),
-        outputTokens: trace.outputTokens + (event.outputTokens ?? 0)
+        outputTokens: trace.outputTokens + (event.outputTokens ?? 0),
+        cacheReadTokens: addReported(trace.cacheReadTokens, event.cacheReadTokens),
+        cacheWriteTokens: addReported(trace.cacheWriteTokens, event.cacheWriteTokens),
+        reasoningTokens: addReported(trace.reasoningTokens, event.reasoningTokens)
       }
     case "TextChunk":
       return { ...trace, answerText: trace.answerText + event.text }

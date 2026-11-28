@@ -37,7 +37,7 @@ export const answer = (
   message: null,
   unavailableServers: [],
   model: { configuration: "local", modelId: "gpt-oss:20b" },
-  usage: { inputTokens: 1000, outputTokens: 100 },
+  usage: { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 600, cacheWriteTokens: null, reasoningTokens: 20 },
   text,
   lookups: options.lookups ?? [],
   citations: options.citations ?? []

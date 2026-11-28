@@ -73,5 +73,5 @@ export const complete = (
   message,
   unavailableServers,
   model: { configuration: "local", modelId: "test-model" },
-  usage: { inputTokens: 100, outputTokens: 10 }
+  usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: null }
 })

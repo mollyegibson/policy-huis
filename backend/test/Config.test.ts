@@ -5,7 +5,12 @@ import { parse } from "yaml"
 
 import { AGENT_CONFIG_FILE, AgentConfig, AgentConfigFile, loadAgentConfig } from "../src/config/AgentConfig.ts"
 import { ConfigFileError, decodeConfig } from "@policyhuis/node-config"
-import { loadServerDirectory, SERVER_DIRECTORY_FILE, ServerDirectoryFile } from "../src/config/ServerDirectory.ts"
+import {
+  enabledServers,
+  loadServerDirectory,
+  SERVER_DIRECTORY_FILE,
+  ServerDirectoryFile
+} from "../src/config/ServerDirectory.ts"
 import { SystemPrompt } from "../src/loop/SystemPrompt.ts"
 
 /** Synthetic values for decoding tests only; they are not the backend's configuration. */
@@ -190,6 +195,19 @@ describe("servers.yaml", () => {
     Effect.gen(function* () {
       const directory = yield* servers(`servers:${entry("a-data", "sf_")}${entry("b-data", "sf_docs_")}`)
       expect(directory.servers.map((s) => s.prefix)).toEqual(["sf_", "sf_docs_"])
+    })
+  )
+
+  it.effect("connects to a server unless it is disabled, and checks a disabled one's name and prefix too", () =>
+    Effect.gen(function* () {
+      const directory = yield* servers(
+        `servers:${entry("a-data", "a_")}${entry("b-data", "b_")}\n    enabled: false${entry("c-data", "c_")}\n    enabled: true`
+      )
+      expect(enabledServers(directory).servers.map((s) => s.name)).toEqual(["a-data", "c-data"])
+      const message = yield* failureMessage(
+        servers(`servers:${entry("a-data", "a_")}${entry("a-data", "b_")}\n    enabled: false`)
+      )
+      expect(message).toContain(`Two servers are named "a-data"`)
     })
   )
 

@@ -90,6 +90,7 @@ PolicyHuis is a monorepo: a single agent that answers housing-policy questions f
 | `san-francisco/ingest/documents/` | Python (uv), YAML | San Francisco's documents, the passage pipeline and its rules for each document, the `raw_sf_docs` and `sf_docs` migrations and the `sf-docs-ingest` command |
 | `san-francisco/mcp-servers/data/` | TypeScript | The `sf-data` MCP server: San Francisco's housing pipeline, climate-zone and eviction tools over `sf_data` |
 | `san-francisco/mcp-servers/documents/` | TypeScript | The `sf-docs` MCP server: search, provisions and outlines over `sf_docs` |
+| `energy/ingest/` | Python (uv) | SAIG's private CLEER energy factors, loaded from a gitignored file in `energy/ingest/private/` into the `app` database's `energy.cleer_factors` by the `energy-ingest` command |
 | `amsterdam/` | Python (uv), dbt, TypeScript | The Dutch nodes, in the same shape: the `ams-data-ingest` and `ams-docs-ingest` commands and the `ams-data` and `ams-docs` MCP servers |
 | `evaluation/` | TypeScript, YAML | The question set, its expected answers and checks, and the promptfoo evaluation that asks the running backend |
 | `scripts/` | TypeScript | Repo tooling: `yarn dev` and its `--include <group>` selection of each city's servers |
@@ -145,7 +146,8 @@ When guidance conflicts, higher sources win:
 - [Browser App Plan](./docs/plans/browser-app.md): the browser app's Phase 1 prototype: the streamed answer, tool calls and citations, shared by every city
 - [Netherlands Ingestion and Tools Plan](./docs/plans/netherlands-ingestion.md): loading the Dutch sources, designing the Dutch data server's tools, and the draft Amsterdam and cross-city questions
 - [Evaluation and Model Comparison Plan](./docs/plans/evaluation.md): choosing the model per question, Claude as the frontier model, the promptfoo evaluation and its checks, and the browser app's model choice
-- [Energy Estimates Plan](./docs/plans/energy.md): per-answer energy estimates for the cloud configurations from CLEER's per-token factors, shown under each answer and compared on a dashboard tab; on hold until CLEER provides the factors
+- [Energy Estimates Plan](./docs/plans/energy.md): each answer's energy from CLEER's per-token factors (loaded into the `app` database, never in the repository), shown under the answer and beside each configuration's accuracy on a public dashboard tab
+- [Deployment Plan](./docs/plans/deployment.md): the web app, backend and MCP servers on one DigitalOcean Droplet behind Cloudflare Tunnel, asking limited by Cloudflare Access, the dashboard public
 
 # Contributing
 

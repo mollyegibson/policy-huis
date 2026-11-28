@@ -3,6 +3,7 @@ import { LanguageModel, Prompt } from "effect/ai"
 
 import type { Citation } from "@policyhuis/protocol/Citation"
 import { Sources } from "@policyhuis/protocol/QuestionsApi"
+import type { Usage } from "@policyhuis/protocol/QuestionsApi"
 
 import { AgentConfig, modelSettings } from "../config/AgentConfig.ts"
 import type { LoopSettings } from "../loop/AgentLoop.ts"
@@ -12,6 +13,7 @@ import type { BrowserEvent, LoopEvent } from "../loop/LoopEvent.ts"
 import { isBrowserEvent } from "../loop/LoopEvent.ts"
 import type { AvailableModel } from "../model/ModelLayer.ts"
 import { Models } from "../model/ModelLayer.ts"
+import { compareRepeat } from "./RepeatedCitation.ts"
 import type { Outcome } from "../loop/Outcome.ts"
 import { SystemPrompt } from "../loop/SystemPrompt.ts"
 import { McpConnections } from "../tools/McpConnections.ts"
@@ -45,7 +47,7 @@ export class QuestionEnded extends Data.TaggedClass("QuestionEnded")<{
   readonly message: string | null
   readonly unavailableServers: ReadonlyArray<string>
   readonly model: { readonly configuration: string; readonly modelId: string }
-  readonly usage: { readonly inputTokens: number; readonly outputTokens: number }
+  readonly usage: Usage
 }> {}
 
 /** What a caller of the agent receives: the answer's events as they happen, then `QuestionEnded`. */
@@ -139,23 +141,27 @@ export class Agent extends Context.Service<
           })
 
         /**
-         * The citations not sent before in this question. A repeated `citationId` is dropped; one whose content
-         * differs from the citation first sent under it is logged, since a server should give one ID one meaning.
+         * The citations to send for a lookup: those not sent before in this question, and those whose quote is a
+         * fuller version of the one sent before (see `compareRepeat`), which the browser app puts in place of the
+         * earlier one. Any other repeat is dropped; one that conflicts with the citation sent under its ID is logged,
+         * since a server should give one ID one meaning.
          */
         const unsent = (sources: Sources) =>
           Effect.gen(function* () {
-            const before = yield* Ref.get(sent)
-            const fresh: Array<Citation> = []
+            const known = new Map(yield* Ref.get(sent))
+            const fresh = new Map<string, Citation>()
             for (const citation of sources.citations) {
-              const earlier = before.get(citation.citationId)
-              if (earlier === undefined) {
-                if (!fresh.some((c) => c.citationId === citation.citationId)) fresh.push(citation)
-              } else if (JSON.stringify(earlier) !== JSON.stringify(citation)) {
+              const earlier = known.get(citation.citationId)
+              const repeat = earlier === undefined ? "fuller" : compareRepeat(earlier, citation)
+              if (repeat === "fuller") {
+                known.set(citation.citationId, citation)
+                fresh.set(citation.citationId, citation)
+              } else if (repeat === "conflicting") {
                 yield* Effect.logWarning(`Citation ${citation.citationId} was returned with different content`)
               }
             }
-            yield* Ref.set(sent, new Map([...before, ...fresh.map((c): [string, Citation] => [c.citationId, c])]))
-            return fresh
+            yield* Ref.set(sent, known)
+            return [...fresh.values()]
           })
 
         const toAgentEvents = (event: LoopEvent): Effect.Effect<ReadonlyArray<AgentEvent>> => {
@@ -168,7 +174,8 @@ export class Agent extends Context.Service<
           if (event._tag !== "Finished") return Effect.succeed([])
           return Effect.gen(function* () {
             const servers = yield* Ref.get(unreachable)
-            const { inputTokens, outputTokens } = yield* Ref.get(trace)
+            const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens } =
+              yield* Ref.get(trace)
             return [
               new QuestionEnded({
                 requestId,
@@ -176,7 +183,7 @@ export class Agent extends Context.Service<
                 message: event.failure === null ? null : messageFor(event.failure, requestId),
                 unavailableServers: [...servers],
                 model: { configuration: key, modelId: endpoint.modelId },
-                usage: { inputTokens, outputTokens }
+                usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens }
               })
             ]
           })

@@ -7,7 +7,7 @@ import type { AssertionValueFunctionContext } from "promptfoo"
 
 import { foldAnswer } from "../src/Answer.ts"
 import { toProviderResponse } from "../src/BackendProvider.ts"
-import { loadQuestions, QuestionFile } from "../src/Questions.ts"
+import { loadQuestions, QuestionFile, selectSets } from "../src/Questions.ts"
 import { assertionsFor } from "../src/suite.ts"
 import { Complete, LookupEnded, LookupStarted, Sources, TextChunk } from "@policyhuis/protocol/QuestionsApi"
 import { answer, ordinance } from "./fixtures.ts"
@@ -55,6 +55,24 @@ describe("the question file", () => {
     const question = { id: "sf-bla-01", type: "report", question: "Q?", expect: {} }
     const decoded = Schema.decodeUnknownExit(QuestionFile)({ city: "Amsterdam", prefix: "ams", questions: [question] })
     expect(Exit.isFailure(decoded)).toBe(true)
+  })
+})
+
+describe("selectSets", () => {
+  const sf = { city: "San Francisco", prefix: "sf", questions: [] }
+  const ams = { city: "Amsterdam", prefix: "ams", questions: [] }
+
+  it("asks every set when none is named", () => {
+    expect(selectSets([ams, sf], undefined)).toEqual({ selected: [ams, sf], unknown: [] })
+  })
+
+  it("asks the sets named by prefix, in their own order", () => {
+    expect(selectSets([ams, sf], ["sf"])).toEqual({ selected: [sf], unknown: [] })
+    expect(selectSets([ams, sf], ["sf", "ams"])).toEqual({ selected: [ams, sf], unknown: [] })
+  })
+
+  it("lists a named prefix no set declares", () => {
+    expect(selectSets([ams, sf], ["sf", "nyc"]).unknown).toEqual(["nyc"])
   })
 })
 
@@ -131,17 +149,29 @@ describe("toProviderResponse", () => {
         message: null,
         unavailableServers: [],
         model: { configuration: "frontier", modelId: "claude-opus-5-5" },
-        usage: { inputTokens: 900, outputTokens: 120 }
+        usage: { inputTokens: 900, outputTokens: 120, cacheReadTokens: 300, cacheWriteTokens: 0, reasoningTokens: null }
       })
     ]
     const response = toProviderResponse(foldAnswer(events))
     expect(response.output).toBe(`Up to the allowable increase [${citation.citationId}].`)
-    expect(response.tokenUsage).toEqual({ prompt: 900, completion: 120, total: 1020 })
+    expect(response.metadata?.["lookups"]).toBe("1. sf_docs_search_policy {} → succeeded")
+    expect(response.tokenUsage).toEqual({ prompt: 900, completion: 120, total: 1020, cached: 300 })
     expect(response.metadata?.["answer"]).toMatchObject({
       requestId,
       lookups: [{ tool: "sf_docs_search_policy", outcome: "succeeded" }],
       citations: [citation]
     })
+  })
+
+  it("keeps the last citation sent under each ID, as the backend sends a fuller quote again", () => {
+    const outline = { ...citation, quote: "A landlord may increase the rent:" }
+    const full = { ...citation, quote: "A landlord may increase the rent: once a year." }
+    const other = ordinance("37.3(a)(2)")
+    const events = [
+      Sources.make({ lookupId, citations: [outline, other] }),
+      Sources.make({ lookupId, citations: [full] })
+    ]
+    expect(foldAnswer(events).citations).toEqual([full, other])
   })
 
   it("makes a stream without Complete, or with a server unavailable, an error rather than a failed answer", () => {
@@ -154,7 +184,7 @@ describe("toProviderResponse", () => {
       message: null,
       unavailableServers: ["sf-data"],
       model: { configuration: "local", modelId: "gpt-oss:20b" },
-      usage: { inputTokens: 0, outputTokens: 0 }
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null }
     })
     expect(toProviderResponse(foldAnswer([unavailable])).error).toBe("Unavailable: sf-data")
   })

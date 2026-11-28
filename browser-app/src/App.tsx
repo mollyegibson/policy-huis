@@ -1,4 +1,4 @@
-import { Container, Stack, Typography } from "@mui/material"
+import { Button, Container, Stack, Typography } from "@mui/material"
 
 import { Answer } from "./components/Answer.tsx"
 import { Lookups } from "./components/Lookups.tsx"
@@ -16,9 +16,14 @@ export const App = () => {
   return (
     <Container maxWidth="md" sx={{ py: 4 }}>
       <Stack spacing={3}>
-        <Typography variant="h4" component="h1">
-          PolicyHuis
-        </Typography>
+        <Stack direction="row" spacing={2} sx={{ justifyContent: "space-between", alignItems: "center" }}>
+          <Typography variant="h4" component="h1">
+            PolicyHuis
+          </Typography>
+          <Button variant="outlined" href="/dashboard">
+            How the models compare
+          </Button>
+        </Stack>
         <QuestionForm
           streaming={streaming}
           onAsk={(question) => {

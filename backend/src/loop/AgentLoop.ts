@@ -8,7 +8,7 @@ import { LookupEnded, LookupStarted, Sources, TextChunk } from "@policyhuis/prot
 import type { CitationKeys } from "./CitationKeys.ts"
 import { expandKeys, keyResultParts, NO_KEYS, splitOpenMarker, withResultKeys } from "./CitationKeys.ts"
 import { estimateNextPromptTokens, fits } from "./ContextBudget.ts"
-import { Failure, LoopFailure, modelFailure, retryClass } from "./Failures.ts"
+import { Failure, LoopFailure, modelFailure, rawErrorDetail, retryClass } from "./Failures.ts"
 import type { LoopEvent } from "./LoopEvent.ts"
 import {
   CitationsRejected,
@@ -22,6 +22,7 @@ import {
   ToolFailed
 } from "./LoopEvent.ts"
 import type { Outcome } from "./Outcome.ts"
+import { withCacheBreakpoints } from "./PromptCache.ts"
 import { errorType, failedOutcome, readCitations, structuredContent } from "./ToolResults.ts"
 
 export interface LoopSettings {
@@ -119,7 +120,10 @@ const stepEnded = (parts: ReadonlyArray<Response.AnyPart>): StepEnded => {
     parts,
     finishReason: finish?.reason ?? null,
     inputTokens: finish?.usage.inputTokens.total,
-    outputTokens: finish?.usage.outputTokens.total
+    outputTokens: finish?.usage.outputTokens.total,
+    cacheReadTokens: finish?.usage.inputTokens.cacheRead,
+    cacheWriteTokens: finish?.usage.inputTokens.cacheWrite,
+    reasoningTokens: finish?.usage.outputTokens.reasoning
   })
 }
 
@@ -263,7 +267,7 @@ export const runAgentLoop = <Tools extends Record<string, Tool.Any>>(
         Stream.unwrap(
           Effect.gen(function* () {
             const error = Cause.squash(cause)
-            const detail = Cause.pretty(cause)
+            const detail = rawErrorDetail(cause)
             const retry = retryClass(error)
             const left = yield* Ref.get(retriesLeft)
             if (retry._tag === "none" || left === 0) {
@@ -283,8 +287,8 @@ export const runAgentLoop = <Tools extends Record<string, Tool.Any>>(
         )
 
       /**
-       * One model turn, ending with its `StepEnded`. The final turn is called without tools; a `required` turn must
-       * call one, unless no tool is offered. `keys` are the citation keys the prompt's tool results use, which the
+       * One model turn, ending with its `StepEnded`, its prompt marked for caching (`withCacheBreakpoints`). The final
+       * turn is called without tools; a `required` turn must call one, unless no tool is offered. `keys` are the citation keys the prompt's tool results use, which the
        * turn's text is expanded from.
        */
       const turn = (prompt: Prompt.Prompt, final: boolean, keys: CitationKeys, required: boolean): LoopStream =>
@@ -292,10 +296,11 @@ export const runAgentLoop = <Tools extends Record<string, Tool.Any>>(
           Effect.gen(function* () {
             const turnId = crypto.randomUUID()
             const reachedBrowser = yield* Ref.make(false)
+            const cached = withCacheBreakpoints(prompt)
             const model = final
-              ? LanguageModel.streamText({ prompt })
+              ? LanguageModel.streamText({ prompt: cached })
               : LanguageModel.streamText({
-                  prompt,
+                  prompt: cached,
                   toolkit,
                   concurrency: settings.toolConcurrency,
                   toolChoice: required && Object.keys(toolkit.tools).length > 0 ? "required" : "auto"
@@ -313,7 +318,7 @@ export const runAgentLoop = <Tools extends Record<string, Tool.Any>>(
                   Effect.gen(function* () {
                     if (Cause.hasInterruptsOnly(cause)) return Stream.fromEffect(Effect.interrupt)
                     if (yield* Ref.get(reachedBrowser)) {
-                      const detail = Cause.pretty(cause)
+                      const detail = rawErrorDetail(cause)
                       return Stream.fail(new LoopFailure({ failure: Failure.ModelStopped({ detail }) }))
                     }
                     return retryOrFail(cause, prompt, final, keys, required)

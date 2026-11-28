@@ -6,11 +6,14 @@ import { Effect, Layer } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 
 import { Agent } from "./agent/Agent.ts"
-import { QuestionsApiLive } from "./api/QuestionsHandler.ts"
+import { ApiLive } from "./api/ApiLive.ts"
 import { AgentConfig } from "./config/AgentConfig.ts"
+import { EnergyConfig } from "./config/EnergyConfig.ts"
 import { AppDatabaseConfig, BackendEnv, HttpConfig, ModelApiKeysConfig } from "./config/BackendConfig.ts"
 import { ServerDirectory } from "./config/ServerDirectory.ts"
 import { runMigrations } from "./db/Migrations.ts"
+import { FactorStore } from "./energy/FactorStore.ts"
+import { ComparisonStore } from "./evaluation/ComparisonStore.ts"
 import { SystemPrompt } from "./loop/SystemPrompt.ts"
 import { Models } from "./model/ModelLayer.ts"
 import { McpConnections } from "./tools/McpConnections.ts"
@@ -23,11 +26,12 @@ const MigrationsLive = Layer.effectDiscard(
   })
 )
 
-const Settings = Layer.mergeAll(AgentConfig.layer(), ServerDirectory.layer())
+const Settings = Layer.mergeAll(AgentConfig.layer(), EnergyConfig.layer(), ServerDirectory.layer())
 
 const Services = Layer.mergeAll(
   McpConnections.layer,
   TraceStore.layer.pipe(Layer.provide(MigrationsLive)),
+  ComparisonStore.layer.pipe(Layer.provide(MigrationsLive), Layer.provide(FactorStore.layer)),
   SystemPrompt.layer,
   Models.layer
 )
@@ -45,8 +49,8 @@ const ConfigLive = Layer.mergeAll(AppDatabaseConfig.layer, HttpConfig.layer, Mod
   Layer.provide(BackendEnv.layer)
 )
 
-/** The question API over HTTP. */
-export const ServerLive = HttpRouter.serve(QuestionsApiLive).pipe(
+/** The backend's API over HTTP. */
+export const ServerLive = HttpRouter.serve(ApiLive).pipe(
   Layer.provide(Agent.layer),
   Layer.provide(Services),
   Layer.provide(Settings),

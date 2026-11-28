@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url"
 
-import { Context, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema } from "effect"
 
 import { loadYaml } from "@policyhuis/node-config"
 
@@ -34,13 +34,18 @@ export const ServerEntry = Schema.Struct({
   /** Shown in the browser app beside each of the server's tool calls, such as `SF Data`. */
   label: Schema.NonEmptyString,
   url: HttpUrl,
-  prefix: ToolPrefix
+  prefix: ToolPrefix,
+  /** `false` keeps the server in the directory without connecting to it; omitted, it is enabled. */
+  enabled: Schema.optionalKey(Schema.Boolean)
 })
 export type ServerEntry = typeof ServerEntry.Type
 
 const duplicates = (values: ReadonlyArray<string>) => values.filter((value, index) => values.indexOf(value) !== index)
 
-/** `backend/config/servers.yaml`: the MCP servers this deployment answers from. Names and prefixes are unique. */
+/**
+ * `backend/config/servers.yaml`: the MCP servers this deployment answers from. Names and prefixes are unique across
+ * every entry, disabled ones included, so enabling a server never makes the file invalid.
+ */
 export const ServerDirectoryFile = Schema.Struct({
   servers: Schema.Array(ServerEntry).pipe(
     Schema.check(
@@ -61,8 +66,15 @@ export type ServerDirectoryFile = typeof ServerDirectoryFile.Type
 
 export const loadServerDirectory = loadYaml(ServerDirectoryFile)
 
+/** The directory without the servers it disables, which the backend neither connects to nor reports as unavailable. */
+export const enabledServers = (directory: ServerDirectoryFile): ServerDirectoryFile => ({
+  servers: directory.servers.filter((server) => server.enabled !== false)
+})
+
+/** The enabled servers of `servers.yaml`. */
 export class ServerDirectory extends Context.Service<ServerDirectory, ServerDirectoryFile>()(
   "backend/ServerDirectory"
 ) {
-  static readonly layer = (path: string = SERVER_DIRECTORY_FILE) => Layer.effect(this, loadServerDirectory(path))
+  static readonly layer = (path: string = SERVER_DIRECTORY_FILE) =>
+    Layer.effect(this, Effect.map(loadServerDirectory(path), enabledServers))
 }

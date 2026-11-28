@@ -1,0 +1,15 @@
+# How the dashboard estimates each answer's energy (docs/plans/energy.md#step-3-the-estimate).
+# The per-token factors are private and never here: the backend reads them from energy.cleer_factors in the app
+# database, which energy/ingest loads. This file names which factors each configuration uses.
+
+cacheReadRatio: 0.10 # SAIG's email of November 24, 2026: a cache read counts as 10% of an input token, its share of the input price
+
+facility: # CAIEC-0926 (SAIG, September 29, 2026), section 5, Table 8: GPU-served models, central case
+  method: CAIEC-0926
+  hostUplift: 1.50 # CPU, memory, network cards, storage, fans, power supply
+  idleCapacity: 1.10 # sensitivity 1.05 (busy fleet) to 1.20 (lightly used)
+  powerUsageEffectiveness: 1.45 # the default proxy; sensitivity 1.09 (Google's fleet) to 1.56 (global average)
+
+configurations: # the CLEER release and model each configuration's answers are estimated with, as energy.cleer_factors names them
+  open_cloud: { release: CLEER-Text-0926, cleerModel: deepseek-v4-flash }
+  frontier: { release: CLEER-Text-0926, cleerModel: claude-5-opus } # CLEER-Text-0926 has no Opus 5.5; SAIG suggested Opus 5

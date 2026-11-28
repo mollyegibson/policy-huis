@@ -1,4 +1,4 @@
-import { Data, Duration, Schema } from "effect"
+import { Cause, Data, Duration, Schema } from "effect"
 import { AiError } from "effect/ai"
 
 interface WithDetail {
@@ -46,6 +46,21 @@ export const Failure = Data.taggedEnum<Failure>()
 
 /** Ends a question early; caught at the top of the loop and turned into its `Finished` event. */
 export class LoopFailure extends Data.TaggedError("LoopFailure")<{ readonly failure: Failure }> {}
+
+/**
+ * The raw error behind a failed model turn, for the trace: the cause, followed by the HTTP status and body the
+ * model service answered with, when the error carries them. The body is where a router such as OpenRouter names the
+ * upstream provider that refused the request.
+ */
+export const rawErrorDetail = (cause: Cause.Cause<unknown>): string => {
+  const pretty = Cause.pretty(cause)
+  const error = Cause.squash(cause)
+  if (!AiError.isAiError(error) || !("http" in error.reason)) return pretty
+  const http = error.reason.http
+  if (http?.body === undefined) return pretty
+  const status = http.response === undefined ? "" : ` ${String(http.response.status)}`
+  return `${pretty}\nResponse${status}: ${http.body}`
+}
 
 /** The raw error behind a failure, for the trace only; never sent to the browser. */
 export const failureDetail = (failure: Failure): string | null => ("detail" in failure ? failure.detail : null)

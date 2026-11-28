@@ -1,0 +1,693 @@
+{
+  "id": "e016ee7a-fa75-40db-b497-25852efddb4b",
+  "prevId": "a8fca4e0-9777-47fa-9e3a-2ae0aa577a64",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "app.evaluation_answers": {
+      "name": "evaluation_answers",
+      "schema": "app",
+      "columns": {
+        "answer_id": {
+          "name": "answer_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "comparison_id": {
+          "name": "comparison_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "configuration": {
+          "name": "configuration",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evaluation_answers_request_id_requests_request_id_fk": {
+          "name": "evaluation_answers_request_id_requests_request_id_fk",
+          "tableFrom": "evaluation_answers",
+          "tableTo": "requests",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "request_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "evaluation_answers_comparison_id_question_id_evaluation_questions_comparison_id_question_id_fk": {
+          "name": "evaluation_answers_comparison_id_question_id_evaluation_questions_comparison_id_question_id_fk",
+          "tableFrom": "evaluation_answers",
+          "tableTo": "evaluation_questions",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "comparison_id",
+            "question_id"
+          ],
+          "columnsTo": [
+            "comparison_id",
+            "question_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "evaluation_answers_request_id_unique": {
+          "name": "evaluation_answers_request_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "request_id"
+          ]
+        },
+        "evaluation_answers_attempt_unique": {
+          "name": "evaluation_answers_attempt_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "comparison_id",
+            "configuration",
+            "question_id",
+            "attempt"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "evaluation_answers_outcome_check": {
+          "name": "evaluation_answers_outcome_check",
+          "value": "\"app\".\"evaluation_answers\".\"outcome\" IN ('passed', 'failed', 'error')"
+        },
+        "evaluation_answers_attempt_check": {
+          "name": "evaluation_answers_attempt_check",
+          "value": "\"app\".\"evaluation_answers\".\"attempt\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "app.evaluation_check_results": {
+      "name": "evaluation_check_results",
+      "schema": "app",
+      "columns": {
+        "answer_id": {
+          "name": "answer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "comparison_id": {
+          "name": "comparison_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "check_name": {
+          "name": "check_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pass": {
+          "name": "pass",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evaluation_check_results_answer_id_evaluation_answers_answer_id_fk": {
+          "name": "evaluation_check_results_answer_id_evaluation_answers_answer_id_fk",
+          "tableFrom": "evaluation_check_results",
+          "tableTo": "evaluation_answers",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "answer_id"
+          ],
+          "columnsTo": [
+            "answer_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "evaluation_check_results_comparison_id_check_name_evaluation_checks_comparison_id_check_name_fk": {
+          "name": "evaluation_check_results_comparison_id_check_name_evaluation_checks_comparison_id_check_name_fk",
+          "tableFrom": "evaluation_check_results",
+          "tableTo": "evaluation_checks",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "comparison_id",
+            "check_name"
+          ],
+          "columnsTo": [
+            "comparison_id",
+            "check_name"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evaluation_check_results_answer_id_check_name_pk": {
+          "name": "evaluation_check_results_answer_id_check_name_pk",
+          "columns": [
+            "answer_id",
+            "check_name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "app.evaluation_checks": {
+      "name": "evaluation_checks",
+      "schema": "app",
+      "columns": {
+        "comparison_id": {
+          "name": "comparison_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "check_name": {
+          "name": "check_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evaluation_checks_comparison_id_evaluation_comparisons_comparison_id_fk": {
+          "name": "evaluation_checks_comparison_id_evaluation_comparisons_comparison_id_fk",
+          "tableFrom": "evaluation_checks",
+          "tableTo": "evaluation_comparisons",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "comparison_id"
+          ],
+          "columnsTo": [
+            "comparison_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evaluation_checks_comparison_id_check_name_pk": {
+          "name": "evaluation_checks_comparison_id_check_name_pk",
+          "columns": [
+            "comparison_id",
+            "check_name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "app.evaluation_comparisons": {
+      "name": "evaluation_comparisons",
+      "schema": "app",
+      "columns": {
+        "comparison_id": {
+          "name": "comparison_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "posted_at": {
+          "name": "posted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "commit": {
+          "name": "commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repeat": {
+          "name": "repeat",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "evaluation_comparisons_repeat_check": {
+          "name": "evaluation_comparisons_repeat_check",
+          "value": "\"app\".\"evaluation_comparisons\".\"repeat\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "app.evaluation_question_sets": {
+      "name": "evaluation_question_sets",
+      "schema": "app",
+      "columns": {
+        "comparison_id": {
+          "name": "comparison_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prefix": {
+          "name": "prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "city": {
+          "name": "city",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_sha256": {
+          "name": "file_sha256",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evaluation_question_sets_comparison_id_evaluation_comparisons_comparison_id_fk": {
+          "name": "evaluation_question_sets_comparison_id_evaluation_comparisons_comparison_id_fk",
+          "tableFrom": "evaluation_question_sets",
+          "tableTo": "evaluation_comparisons",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "comparison_id"
+          ],
+          "columnsTo": [
+            "comparison_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evaluation_question_sets_comparison_id_prefix_pk": {
+          "name": "evaluation_question_sets_comparison_id_prefix_pk",
+          "columns": [
+            "comparison_id",
+            "prefix"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "app.evaluation_questions": {
+      "name": "evaluation_questions",
+      "schema": "app",
+      "columns": {
+        "comparison_id": {
+          "name": "comparison_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_prefix": {
+          "name": "set_prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "evaluation_questions_comparison_id_set_prefix_evaluation_question_sets_comparison_id_prefix_fk": {
+          "name": "evaluation_questions_comparison_id_set_prefix_evaluation_question_sets_comparison_id_prefix_fk",
+          "tableFrom": "evaluation_questions",
+          "tableTo": "evaluation_question_sets",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "comparison_id",
+            "set_prefix"
+          ],
+          "columnsTo": [
+            "comparison_id",
+            "prefix"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "evaluation_questions_comparison_id_question_id_pk": {
+          "name": "evaluation_questions_comparison_id_question_id_pk",
+          "columns": [
+            "comparison_id",
+            "question_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "app.requests": {
+      "name": "requests",
+      "schema": "app",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "question": {
+          "name": "question",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_config": {
+          "name": "model_config",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_id": {
+          "name": "model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_settings": {
+          "name": "model_settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "evaluation_run_id": {
+          "name": "evaluation_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prompt_version": {
+          "name": "prompt_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "steps": {
+          "name": "steps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_retries": {
+          "name": "model_retries",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error_detail": {
+          "name": "error_detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unavailable_servers": {
+          "name": "unavailable_servers",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cache_read_tokens": {
+          "name": "cache_read_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cache_write_tokens": {
+          "name": "cache_write_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reasoning_tokens": {
+          "name": "reasoning_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "latency_ms": {
+          "name": "latency_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer_text": {
+          "name": "answer_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "requests_outcome_check": {
+          "name": "requests_outcome_check",
+          "value": "\"app\".\"requests\".\"outcome\" IN ('answered', 'step_limit', 'context_limit', 'truncated', 'failed', 'cancelled')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "app.tool_calls": {
+      "name": "tool_calls",
+      "schema": "app",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "call_id": {
+          "name": "call_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_call_id": {
+          "name": "provider_call_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step": {
+          "name": "step",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "arguments": {
+          "name": "arguments",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "result": {
+          "name": "result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "latency_ms": {
+          "name": "latency_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tool_calls_request_id_requests_request_id_fk": {
+          "name": "tool_calls_request_id_requests_request_id_fk",
+          "tableFrom": "tool_calls",
+          "tableTo": "requests",
+          "schemaTo": "app",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "request_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "tool_calls_request_id_call_id_pk": {
+          "name": "tool_calls_request_id_call_id_pk",
+          "columns": [
+            "request_id",
+            "call_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tool_calls_outcome_check": {
+          "name": "tool_calls_outcome_check",
+          "value": "\"app\".\"tool_calls\".\"outcome\" IN ('success', 'failure')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "app": "app"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

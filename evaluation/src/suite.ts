@@ -1,6 +1,8 @@
 import { Option, Schema } from "effect"
 import type { Assertion, AssertionValueFunction, AssertionValueFunctionContext, TestCase } from "promptfoo"
 
+import type { CheckDefinition } from "@policyhuis/protocol/EvaluationsApi"
+
 import { Answer } from "./Answer.ts"
 import {
   calledExpectedTool,
@@ -32,6 +34,59 @@ export const CHECKS = [
   "citesNothing"
 ] as const
 export type Check = (typeof CHECKS)[number]
+
+/** How the dashboard names and explains each check, for readers who are not technical. */
+export const CHECK_DEFINITIONS: { readonly [C in Check]: { readonly label: string; readonly description: string } } = {
+  completed: {
+    label: "Finished its answer",
+    description: "The answer ended normally, not cut off by a limit on steps, context or length."
+  },
+  calledExpectedTool: {
+    label: "Looked up the right data",
+    description: "The agent consulted one of the data sources this question needs."
+  },
+  calledWithArguments: {
+    label: "Asked for the right thing",
+    description: "A lookup asked for the values this question needs, such as the place or the year."
+  },
+  citedExpectedDocuments: {
+    label: "Cited the right document",
+    description: "The answer cites the document this question is answered from."
+  },
+  notCitedDocuments: {
+    label: "Avoided the wrong document",
+    description: "The answer does not cite a document that does not apply to this question."
+  },
+  citedExpectedProvisions: {
+    label: "Cited the right section",
+    description: "The answer cites the section of the law that answers this question, or a part of it."
+  },
+  citationIdsExact: {
+    label: "Cites only sources it was sent, exactly",
+    description:
+      "Every citation in the answer names a source found for this question, written exactly, so the app can show it."
+  },
+  citesFigures: {
+    label: "Backs its figures with a source",
+    description: "An answer that states a figure cites at least one source."
+  },
+  expectedFacts: {
+    label: "Gave the right facts",
+    description: "Each fact the answer must state appears in it, in one of the forms accepted for it."
+  },
+  mentions: {
+    label: "Mentioned what it should",
+    description: "The answer mentions at least one of the words expected for this question."
+  },
+  citesNothing: {
+    label: "Cited nothing, as it should",
+    description: "For a question the agent should decline, the answer cites no source."
+  }
+}
+
+/** Every check, as the comparison posted to the backend defines it. */
+export const checkDefinitions = (): ReadonlyArray<CheckDefinition> =>
+  CHECKS.map((name) => ({ name, ...CHECK_DEFINITIONS[name] }))
 
 const decodeAnswer = Schema.decodeUnknownOption(Answer)
 

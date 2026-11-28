@@ -17,7 +17,7 @@ The same agent can answer with a frontier model instead, so accuracy, latency an
 
 **Decided November 2026.** PolicyHuis does not run its chat model on the team's laptops. A model small enough to fit, `gpt-oss:20b` on a 24 GB Mac, did not answer reliably: in the evaluation it often said no tool held data that one did, and at a higher reasoning effort it was too slow. Larger models need more memory and compute than the laptops have.
 
-The agent answers with an open-weight model, Qwen3.5-397B-A17B, hosted in the cloud through OpenRouter (the `open_cloud` configuration), with Claude Opus 5.5 (`frontier`) as the comparison. The aim is to show that open-weight models are fit for the job. Because the weights are open, the same model can later run on-premises, for example at a government agency with machines that have the memory and compute for it. Document-search embeddings are hosted the same way, with an open-weight model (Qwen3-Embedding-4B) through OpenRouter.
+The agent answers with an open-weight model, DeepSeek-V4-Flash-0731, hosted in the cloud through OpenRouter (the `open_cloud` configuration), with Claude Opus 5.5 (`frontier`) as the comparison. The aim is to show that open-weight models are fit for the job. Because the weights are open, the same model can later run on-premises, for example at a government agency with machines that have the memory and compute for it. Document-search embeddings are hosted the same way, with an open-weight model (Qwen3-Embedding-4B) through OpenRouter.
 
 The `local` configuration stays in the code, not the default, as a reference for running a model on-premises.
 
@@ -102,7 +102,7 @@ The decentralized claim rests on *where things run*: each MCP server can run on 
 | **Group-hosted (MVP)** | An organization on its own hardware, serving users through the web app | Most users; no hardware needed |
 | Commercial cloud | A cloud provider | Fallback only |
 
-The MVP runs the backend and servers on team machines, with the model at a cloud host (see [Model hosting](#model-hosting)); the hosted web app reaches the backend through a tunnel. An organization adopting it can run the same open-weight model on its own hardware.
+The MVP runs the backend and servers on team machines, with the model at a cloud host (see [Model hosting](#model-hosting)); the hosted web app reaches the backend through a tunnel. The public deployment instead runs all of them on one Droplet (see the [Deployment Plan](deployment.md)). An organization adopting it can run the same open-weight model on its own hardware.
 
 ## Components
 
@@ -256,7 +256,7 @@ The agent and servers are reachable only while their machines are awake and conn
 
 ### Configurations compared
 
-1. **Open model in the cloud** (`open_cloud`, the default): Qwen3.5-397B-A17B through OpenRouter.
+1. **Open model in the cloud** (`open_cloud`, the default): DeepSeek-V4-Flash-0731 through OpenRouter.
 2. **Frontier model** (`frontier`): Claude Opus 5.5, as an accuracy ceiling.
 3. **Local** (`local`, optional): `gpt-oss:20b` in Ollama on a laptop, a reference for on-premises runs.
 4. **Same model in the cloud** (`same_model_cloud`): the local model at a cloud provider, to separate hardware from model. Not configured.
@@ -355,7 +355,7 @@ Planned separately from this backend plan:
 2. **Energy in the web app**: per-answer estimates and a dashboard tab comparing the cloud configurations, in the [Energy Estimates Plan](energy.md).
 3. **Schema snapshots as the contract.** Each ingest project generates its schema's DDL, a test fails when it is stale, and its server's tests load it in place of hand-written fixtures.
 4. **Search settings in the database.** The documents pipeline writes the embedding model and host to a one-row table in its schema, which the server reads at startup instead of its own copy of `search.yaml`.
-5. **Deployment:** a Dockerfile for each server, and the ingest projects as scheduled jobs.
+5. **Deployment:** the web app, backend and servers on one Droplet behind Cloudflare Tunnel and Access, in the [Deployment Plan](deployment.md); the ingest projects as scheduled jobs remain to be planned.
 
 ## References
 

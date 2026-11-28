@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "eval": "node src/runEval.ts",
+    "post": "node src/postResults.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },

@@ -25,7 +25,7 @@ export interface AvailableModel {
  * the output cap under its `outputTokensParameter`, alongside its `requestOptions`; an `anthropic` one sends the cap
  * as `max_tokens` and its effort as `output_config.effort`.
  */
-const languageModel = (
+export const languageModel = (
   endpoint: ModelEndpoint,
   apiKey: Redacted.Redacted | undefined
 ): Layer.Layer<LanguageModel.LanguageModel, never, HttpClient.HttpClient> => {

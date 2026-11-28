@@ -9,15 +9,18 @@ model:
       provider: openai-compat
       label: Larger open model in the cloud
       baseUrl: https://openrouter.ai/api/v1 # OpenRouter's OpenAI-compatible API
-      modelId: qwen/qwen3.5-397b-a17b # open weights: Qwen/Qwen3.5-397B-A17B on Hugging Face
-      contextTokens: 250000 # within the model's 262,144-token context; the same budget as the frontier configuration
+      modelId: deepseek/deepseek-v4-flash-0731 # open weights: deepseek-ai/DeepSeek-V4-Flash-0731 on Hugging Face, the release CLEER measured
+      contextTokens: 250000 # within the model's 1,048,576-token context; the same budget as the frontier configuration
       answerTokens: 4000 # provisional; includes reasoning tokens
       bytesPerToken: 3 # provisional, to be measured on real tool results
-      maxConcurrentQuestions: 4 # provisional, within the account's rate limits
-      requireFirstLookup: true # without it, Qwen answered 12 of 75 evaluation questions without a lookup on November 13, 2026
+      maxConcurrentQuestions: 1 # provisional, within the account's rate limits
+      requireFirstLookup: true # provisional for this model; without it, Qwen3.5-397B answered 12 of 75 evaluation questions without a lookup on November 13, 2026
       requestOptions:
         reasoning:
-          effort: none # at low, Qwen spent 847 reasoning tokens and 15 s on a one-sentence answer in a test on November 12, 2026; none took 1 s
+          effort: none # provisional; with a forced tool choice it gave a tool call and 0 reasoning tokens in a test on November 19, 2026
+        provider: # OpenRouter's routing: every fp8 host at /api/v1/models/deepseek/deepseek-v4-flash-0731/endpoints listed tools and tool_choice on November 19, 2026
+          quantizations: [fp8] # every answer from the same weights, so runs compare; other hosts serve fp4, nvfp4 or fp32, or list none
+          require_parameters: true # only hosts that accept every field sent, tool_choice included
     local:
       provider: openai-compat
       label: Open model on this computer

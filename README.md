@@ -2,7 +2,7 @@
 
 PolicyHuis - Climatebase Fellowship
 
-An AI agent that answers questions about housing policy in **San Francisco** and **Amsterdam** in plain language, citing the law, policy or dataset behind every claim. It answers with an open-weight model, Qwen3.5-397B-A17B, hosted in the cloud through OpenRouter, and reaches its knowledge through independent [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers. Because the weights are open, the same model can later run on-premises, for example at a government agency with the machines for it (see [Model hosting](./docs/plans/mvp-technical-plan.md#model-hosting)). Climate risk is a first-class topic alongside housing.
+An AI agent that answers questions about housing policy in **San Francisco** and **Amsterdam** in plain language, citing the law, policy or dataset behind every claim. It answers with an open-weight model, DeepSeek-V4-Flash-0731, hosted in the cloud through OpenRouter, and reaches its knowledge through independent [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) servers. Because the weights are open, the same model can later run on-premises, for example at a government agency with the machines for it (see [Model hosting](./docs/plans/mvp-technical-plan.md#model-hosting)). Climate risk is a first-class topic alongside housing.
 
 > **Status: discovery.** San Francisco's servers, the backend, the browser app and the evaluation run; the Amsterdam nodes are not started. The design is open to revision as user research reports back. Final demo: November 30, 2026.
 
@@ -28,7 +28,7 @@ flowchart LR
     agent["Backend<br/>question API + agent loop<br/>TypeScript, Effect 4"]
 
     subgraph models["Cloud-hosted models"]
-        llm["Open-weight model<br/>Qwen3.5 through OpenRouter"]
+        llm["Open-weight model<br/>DeepSeek V4 Flash through OpenRouter"]
         cloud["Frontier model<br/>Claude, for comparison"]
         emb["Embedding model<br/>Qwen3-Embedding through OpenRouter"]
     end
@@ -85,6 +85,7 @@ san-francisco/ingest/documents/     SF documents, passage pipeline, raw_sf_docs 
 san-francisco/mcp-servers/data/     sf-data MCP server
 san-francisco/mcp-servers/documents/   sf-docs MCP server
 amsterdam/                        the Dutch nodes, same shape (scaffolded)
+energy/ingest/                      private CLEER energy factors into the app database (energy.cleer_factors)
 evaluation/                         question set and expected answers
 scripts/                            repo tooling: yarn dev
 docs/                               plans, architecture and style guides

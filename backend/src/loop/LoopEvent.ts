@@ -14,13 +14,17 @@ export class StepStarted extends Data.TaggedClass("StepStarted")<{
 
 /**
  * A model turn ended, with every part it produced, for the next prompt and the context budget. `finishReason` is null
- * when the response ended without a finish event.
+ * when the response ended without a finish event. `inputTokens` includes the cache reads and writes; `outputTokens`
+ * includes the reasoning. A count is undefined when the provider did not report it.
  */
 export class StepEnded extends Data.TaggedClass("StepEnded")<{
   readonly parts: ReadonlyArray<Response.AnyPart>
   readonly finishReason: Response.FinishReason | null
   readonly inputTokens: number | undefined
   readonly outputTokens: number | undefined
+  readonly cacheReadTokens?: number | undefined
+  readonly cacheWriteTokens?: number | undefined
+  readonly reasoningTokens?: number | undefined
 }> {}
 
 /**

@@ -20,9 +20,23 @@ export class ModelCalls extends Context.Service<ModelCalls, Ref.Ref<ReadonlyArra
   "test/ModelCalls"
 ) {}
 
-const usage = (input?: number, output?: number) => ({
-  inputTokens: input === undefined ? {} : { total: input },
-  outputTokens: output === undefined ? {} : { total: output }
+/** Cache and reasoning counts a scripted turn's provider reports; any left out is unreported. */
+export interface UsageDetails {
+  readonly cacheRead?: number
+  readonly cacheWrite?: number
+  readonly reasoning?: number
+}
+
+const usage = (input?: number, output?: number, details: UsageDetails = {}) => ({
+  inputTokens: {
+    ...(input === undefined ? {} : { total: input }),
+    ...(details.cacheRead === undefined ? {} : { cacheRead: details.cacheRead }),
+    ...(details.cacheWrite === undefined ? {} : { cacheWrite: details.cacheWrite })
+  },
+  outputTokens: {
+    ...(output === undefined ? {} : { total: output }),
+    ...(details.reasoning === undefined ? {} : { reasoning: details.reasoning })
+  }
 })
 
 export const text = (id: string, value: string): ReadonlyArray<Response.StreamPartEncoded> => [
@@ -41,8 +55,9 @@ export const toolCall = (id: string, name: string, params: unknown): Response.St
 export const finish = (
   reason: Response.FinishReason,
   inputTokens?: number,
-  outputTokens?: number
-): Response.StreamPartEncoded => ({ type: "finish", reason, usage: usage(inputTokens, outputTokens) })
+  outputTokens?: number,
+  details?: UsageDetails
+): Response.StreamPartEncoded => ({ type: "finish", reason, usage: usage(inputTokens, outputTokens, details) })
 
 export const aiError = (reason: AiError.AiErrorReason) => AiError.make({ module: "test", method: "streamText", reason })
 

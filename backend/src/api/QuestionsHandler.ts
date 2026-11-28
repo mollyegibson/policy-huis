@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Stream } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 
 import type { AgentStreamEvent } from "@policyhuis/protocol/QuestionsApi"
@@ -68,8 +68,4 @@ export const ModelsLive = HttpApiBuilder.group(PolicyHuisApi, "models", (handler
     }
     return handlers.handle("list", () => Effect.succeed(listing))
   })
-)
-
-export const QuestionsApiLive = HttpApiBuilder.layer(PolicyHuisApi).pipe(
-  Layer.provide(Layer.mergeAll(QuestionsLive, ModelsLive))
 )

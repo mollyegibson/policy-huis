@@ -154,6 +154,29 @@ layer(Database.layer, { timeout: 120_000 })("app schema", (it) => {
       expect(rows).toEqual([{ model_settings: { reasoning_effort: "low" }, evaluation_run_id: runId }])
     })
   )
+  it.effect("records the cache and reasoning counts, leaving an unreported one null", () =>
+    Effect.gen(function* () {
+      const url = yield* Database
+      yield* runMigrations(Redacted.make(url))
+      const requestId = "6e7f8091-a2b3-4c4d-9e5f-6a7b8c9d0e1f"
+      yield* write(
+        url,
+        record(requestId, {
+          ...emptyTrace,
+          outcome: "answered",
+          cacheReadTokens: 900,
+          cacheWriteTokens: null,
+          reasoningTokens: 12
+        })
+      )
+      const rows = yield* query(
+        url,
+        `SELECT cache_read_tokens, cache_write_tokens, reasoning_tokens FROM app.requests
+         WHERE request_id = '${requestId}'`
+      )
+      expect(rows).toEqual([{ cache_read_tokens: 900, cache_write_tokens: null, reasoning_tokens: 12 }])
+    })
+  )
 })
 
 describe("TraceStore without its database", () => {

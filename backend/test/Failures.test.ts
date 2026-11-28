@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Duration, Result, Schema } from "effect"
+import { Cause, Duration, Result, Schema } from "effect"
 import { AiError, Prompt } from "effect/ai"
 
 import { estimateNextPromptTokens, fits } from "../src/loop/ContextBudget.ts"
-import { Failure, messageFor, modelFailure, retryClass } from "../src/loop/Failures.ts"
+import { Failure, messageFor, modelFailure, rawErrorDetail, retryClass } from "../src/loop/Failures.ts"
 import { StepEnded } from "../src/loop/LoopEvent.ts"
 import { aiError } from "./support/ScriptedModel.ts"
 
@@ -49,6 +49,23 @@ describe("modelFailure", () => {
       "InvalidToolCalls"
     )
     expect(modelFailure(new Error("bug"), "raw")._tag).toBe("Internal")
+  })
+})
+
+describe("rawErrorDetail", () => {
+  it("adds the status and body the model service answered with", () => {
+    const body = '{"error":{"message":"Provider returned error","metadata":{"provider_name":"DeepInfra"}}}'
+    const error = aiError(new AiError.RateLimitError({ http: { response: { status: 429, headers: {} }, body } }))
+    const detail = rawErrorDetail(Cause.fail(error))
+    expect(detail).toContain("Rate limit exceeded")
+    expect(detail).toContain(`Response 429: ${body}`)
+  })
+
+  it("is the cause alone when the error carries no response body", () => {
+    const cause = Cause.fail(aiError(new AiError.RateLimitError({})))
+    expect(rawErrorDetail(cause)).toBe(Cause.pretty(cause))
+    const bug = Cause.fail(new Error("bug"))
+    expect(rawErrorDetail(bug)).toBe(Cause.pretty(bug))
   })
 })
 

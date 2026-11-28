@@ -753,6 +753,5 @@ questions:
   - id: sf-decline-03 # a city no server covers
     type: decline
     question: "How many eviction notices were filed in Oakland last year?"
-    expect:
-      citesNothing: true
+    expect: # citing San Francisco's dataset to say it has no Oakland data is a decline, so citations are allowed
       mentions: [Oakland]

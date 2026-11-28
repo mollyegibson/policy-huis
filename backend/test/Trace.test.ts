@@ -32,6 +32,21 @@ const toolStep: ReadonlyArray<LoopEvent> = [
 ]
 
 describe("foldTrace", () => {
+  it("sums the cache and reasoning counts, and makes a sum unknown when any step's provider did not report it", () => {
+    const step = (counts: { cacheRead?: number; cacheWrite?: number; reasoning?: number }) =>
+      new StepEnded({
+        parts: [],
+        finishReason: "stop",
+        inputTokens: 100,
+        outputTokens: 10,
+        cacheReadTokens: counts.cacheRead,
+        cacheWriteTokens: counts.cacheWrite,
+        reasoningTokens: counts.reasoning
+      })
+    const trace = fold([step({ cacheRead: 0, cacheWrite: 30, reasoning: 4 }), step({ cacheRead: 80, reasoning: 6 })])
+    expect([trace.cacheReadTokens, trace.cacheWriteTokens, trace.reasoningTokens]).toEqual([80, null, 10])
+  })
+
   it("adds up steps, tokens, text and each tool call's timing", () => {
     const trace = fold([
       ...toolStep,

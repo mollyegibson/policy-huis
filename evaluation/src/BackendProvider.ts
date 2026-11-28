@@ -43,8 +43,20 @@ export const ask = Effect.fn("BackendProvider.ask")(function* (question: string,
  * without `Complete`, a server or the model could not be reached) is a promptfoo error, which is left out of the pass
  * rates; every other answer is graded, its `Answer` attached as `metadata.answer` for the checks.
  */
+/**
+ * The answer's lookups, one line each: its tool, its arguments and how it ended, numbered in the order the agent made
+ * them, for reading in promptfoo's viewer and the run's summary.
+ */
+export const lookupLines = (answer: Answer): string =>
+  answer.lookups
+    .map(
+      (lookup, index) =>
+        `${String(index + 1)}. ${lookup.tool} ${JSON.stringify(lookup.arguments)} → ${lookup.outcome ?? "unfinished"}`
+    )
+    .join("\n")
+
 export const toProviderResponse = (answer: Answer): ProviderResponse => {
-  const metadata = { answer }
+  const metadata = { lookups: lookupLines(answer), answer }
   if (answer.outcome === null) return { error: "The stream ended without Complete", metadata }
   if (answer.unavailableServers.length > 0) {
     return { error: `Unavailable: ${answer.unavailableServers.join(", ")}`, metadata }
@@ -60,7 +72,9 @@ export const toProviderResponse = (answer: Answer): ProviderResponse => {
           tokenUsage: {
             prompt: usage.inputTokens,
             completion: usage.outputTokens,
-            total: usage.inputTokens + usage.outputTokens
+            total: usage.inputTokens + usage.outputTokens,
+            ...(usage.cacheReadTokens === null ? {} : { cached: usage.cacheReadTokens }),
+            ...(usage.reasoningTokens === null ? {} : { completionDetails: { reasoning: usage.reasoningTokens } })
           }
         })
   }

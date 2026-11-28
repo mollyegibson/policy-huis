@@ -15,6 +15,20 @@
       "when": 1794433329714,
       "tag": "0001_dizzy_omega_flight",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795569220832,
+      "tag": "0002_famous_sway",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795799719886,
+      "tag": "0003_nifty_nightmare",
+      "breakpoints": true
     }
   ]
 }

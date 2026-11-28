@@ -9,10 +9,11 @@ import type { AgentStreamEvent } from "@policyhuis/protocol/QuestionsApi"
 import { PolicyHuisApi, QuestionRequest } from "@policyhuis/protocol/QuestionsApi"
 
 import { Agent } from "../src/agent/Agent.ts"
-import { QuestionsApiLive } from "../src/api/QuestionsHandler.ts"
+import { ApiLive } from "../src/api/ApiLive.ts"
 import type { AgentConfigFile } from "../src/config/AgentConfig.ts"
 import { AgentConfig } from "../src/config/AgentConfig.ts"
 import type { ServerEntry } from "../src/config/ServerDirectory.ts"
+import { ComparisonStore } from "../src/evaluation/ComparisonStore.ts"
 import { SystemPrompt } from "../src/loop/SystemPrompt.ts"
 import type { AvailableModel } from "../src/model/ModelLayer.ts"
 import { Models } from "../src/model/ModelLayer.ts"
@@ -124,11 +125,15 @@ const apiLayer = (
   const connections = Layer.effect(McpConnections, makeConnections(servers, CONFIG.tools)).pipe(
     Layer.provide(FetchHttpClient.layer)
   )
-  return HttpRouter.serve(QuestionsApiLive, { disableListenLog: true, disableLogger: true }).pipe(
+  return HttpRouter.serve(ApiLive, { disableListenLog: true, disableLogger: true }).pipe(
     Layer.provide(Agent.layer),
     Layer.provide(
       Layer.mergeAll(
         store,
+        Layer.succeed(ComparisonStore, {
+          record: () => Effect.die("not asked in these tests"),
+          latest: () => Effect.die("not asked in these tests")
+        }),
         connections,
         Layer.succeed(AgentConfig, CONFIG),
         Layer.succeed(SystemPrompt, { text: "You answer housing questions.", version: "test" })
@@ -150,8 +155,8 @@ const collect = (stream: Stream.Stream<AgentStreamEvent, unknown>) =>
   Stream.runCollect(stream).pipe(Effect.map((events) => Array.from(events)))
 
 const answerScript: ReadonlyArray<ScriptedTurn> = [
-  { parts: [toolCall("c1", "a_echo", { word: "hello" }), finish("tool-calls", 50, 5)] },
-  { parts: [...text("t", "The word is hello [c#hello]."), finish("stop", 80, 10)] }
+  { parts: [toolCall("c1", "a_echo", { word: "hello" }), finish("tool-calls", 50, 5, { cacheRead: 0, reasoning: 2 })] },
+  { parts: [...text("t", "The word is hello [c#hello]."), finish("stop", 80, 10, { cacheRead: 40, reasoning: 0 })] }
 ]
 
 const waitForTraces = (count: number) =>
@@ -366,7 +371,7 @@ describe("POST /api/v1/questions", () => {
 
         expect(complete?._tag === "Complete" ? [complete.model, complete.usage] : null).toEqual([
           { configuration: "local", modelId: "test-local" },
-          { inputTokens: 130, outputTokens: 15 }
+          { inputTokens: 130, outputTokens: 15, cacheReadTokens: 40, cacheWriteTokens: null, reasoningTokens: 2 }
         ])
         expect(trace === undefined ? null : [trace.modelConfig, trace.modelId, trace.evaluationRunId]).toEqual([
           "local",

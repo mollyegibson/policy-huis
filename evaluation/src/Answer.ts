@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 
 import { Citation } from "@policyhuis/protocol/Citation"
-import { LookupOutcome } from "@policyhuis/protocol/QuestionsApi"
+import { LookupOutcome, Usage } from "@policyhuis/protocol/QuestionsApi"
 import type { AgentStreamEvent } from "@policyhuis/protocol/QuestionsApi"
 
 /** One tool call the agent made, as the backend streamed it. `outcome` is null when the lookup never ended. */
@@ -15,7 +15,8 @@ export const Lookup = Schema.Struct({
 export type Lookup = typeof Lookup.Type
 
 /**
- * Everything the backend streamed for one question: the answer's text, each lookup, every citation sent in `Sources`,
+ * Everything the backend streamed for one question: the answer's text, each lookup, every citation sent in `Sources`
+ * (the last sent under each ID, since a fuller quote is sent again),
  * and the `Complete` event's fields, which are null when the stream ended without one. It travels to the checks as
  * the promptfoo result's `metadata.answer`.
  */
@@ -25,7 +26,7 @@ export const Answer = Schema.Struct({
   message: Schema.NullOr(Schema.String),
   unavailableServers: Schema.Array(Schema.String),
   model: Schema.NullOr(Schema.Struct({ configuration: Schema.String, modelId: Schema.String })),
-  usage: Schema.NullOr(Schema.Struct({ inputTokens: Schema.Number, outputTokens: Schema.Number })),
+  usage: Schema.NullOr(Usage),
   text: Schema.String,
   lookups: Schema.Array(Lookup),
   citations: Schema.Array(Citation)
@@ -36,7 +37,7 @@ export type Answer = typeof Answer.Type
 export const foldAnswer = (events: Iterable<AgentStreamEvent>): Answer => {
   const text: Array<string> = []
   const lookups = new Map<string, Lookup>()
-  const citations: Array<Citation> = []
+  const citations = new Map<string, Citation>()
   let complete: Extract<AgentStreamEvent, { _tag: "Complete" }> | undefined
   for (const event of events) {
     switch (event._tag) {
@@ -60,7 +61,7 @@ export const foldAnswer = (events: Iterable<AgentStreamEvent>): Answer => {
         break
       }
       case "Sources":
-        citations.push(...event.citations)
+        for (const citation of event.citations) citations.set(citation.citationId, citation)
         break
       case "Complete":
         complete = event
@@ -78,6 +79,6 @@ export const foldAnswer = (events: Iterable<AgentStreamEvent>): Answer => {
     usage: complete?.usage ?? null,
     text: text.join(""),
     lookups: [...lookups.values()],
-    citations
+    citations: [...citations.values()]
   }
 }
