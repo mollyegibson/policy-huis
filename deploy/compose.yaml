@@ -1,7 +1,8 @@
 # The deployment on the Droplet: the web app, the backend and the MCP servers, reached only through cloudflared.
 # Nothing publishes a port. Each service reads its secrets from its own file in /opt/policyhuis/secrets/, readable
 # only by root; `environment` sets what is the same on every deployment, and wins over the secrets file.
-# Every service runs the image built from one commit, TAG, set in /opt/policyhuis/.env.
+# Every service runs the image built from one commit, TAG, set in /opt/policyhuis/.env by deploy.sh. That file's
+# COMPOSE_PROFILES turns on cloudflared (`tunnel`) and the Amsterdam servers (`ams`).
 # For a local run built from the working tree, add compose.local.yaml (see docs/plans/deployment.md#running-locally).
 
 name: policyhuis
@@ -64,6 +65,7 @@ services:
 
   cloudflared:
     <<: *service
+    profiles: [tunnel]
     image: cloudflare/cloudflared:2026.11.0
     command: tunnel --no-autoupdate run
     env_file: /opt/policyhuis/secrets/cloudflared.env
