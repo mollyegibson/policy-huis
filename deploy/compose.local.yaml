@@ -2,7 +2,7 @@
 # `environment` in compose.yaml still wins, so the stack runs as production (NODE_ENV, the ports) with development keys.
 # From the repository root:
 #   TAG=local docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml up --build
-# then open http://localhost:8088. cloudflared is left out; it needs the deployment's tunnel token.
+# then open http://localhost:8088. cloudflared stays off, under its `tunnel` profile; it needs the deployment's token.
 
 services:
   web:
@@ -34,6 +34,3 @@ services:
     build: { context: .., dockerfile: amsterdam/mcp-servers/documents/Dockerfile }
     image: policyhuis-ams-docs:local
     env_file: !override ../amsterdam/mcp-servers/documents/.env
-
-  cloudflared:
-    profiles: [tunnel]

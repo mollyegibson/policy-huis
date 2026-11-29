@@ -201,7 +201,19 @@ The root `.dockerignore` is an allowlist: only the manifests, the lockfile and t
 
 `deploy/compose.yaml` defines the containers, the network and restart policies; nothing publishes a port. The `ams-data` and `ams-docs` services sit under a Compose profile, `ams`, started only once their servers are enabled in `production.yaml`.
 
-Every service runs the images built from one commit, `TAG` in `/opt/policyhuis/.env`. A deploy sets `TAG` to the merged commit and runs `docker compose pull && docker compose up -d`, which replaces only the containers whose image changed. A deploy job in `deploy.yaml` will run those commands over SSH with a deploy key after the images are pushed, once the Droplet exists; the Droplet pulls from the GitHub Container Registry with a read-only token, since the images are private. Rolling back is setting `TAG` to an earlier commit.
+Every service runs the images built from one commit, `TAG` in `/opt/policyhuis/.env`. That file's `COMPOSE_PROFILES` turns on `cloudflared` (`tunnel`), once the tunnel exists, and the Amsterdam servers (`ams`).
+
+**Each deploy is automatic.** `deploy.yaml`'s `deploy` job, after the six images are pushed, connects to the Droplet over SSH and sends the commit, with `deploy/compose.yaml` from that commit on standard input. On the Droplet, `deploy/deploy.sh`, installed by hand as `/opt/policyhuis/deploy.sh`:
+
+1. refuses anything but a 40-character commit hash;
+2. checks the received `compose.yaml` with the new `TAG` (`docker compose config`), so a missing secrets file stops the deploy before anything changes;
+3. installs `compose.yaml`, sets `TAG` and keeps the rest of `.env`;
+4. pulls the images and runs `docker compose up -d --wait`, which replaces only the containers whose image changed and fails the job if one does not come up within three minutes;
+5. removes images no running container uses, and appends the commit to `deploys.log`.
+
+**The deploy key can do nothing else.** It is a key made for the deployment, with no passphrase, since the job cannot type one. Its public half is in root's `authorized_keys` with `restrict,command="/opt/policyhuis/deploy.sh"`, so it gets no shell, no file copying and no forwarding, and whatever command it sends becomes `deploy.sh`'s argument. Its private half is the `DEPLOY_SSH_KEY` secret of the repository's `production` environment, beside the variables `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS` (the Droplet's ED25519 host key, so the job refuses any other machine at that address). The Droplet pulls from the GitHub Container Registry with a read-only token (`read:packages`), since the images are private.
+
+Rolling back is running `deploy.sh` with an earlier commit, by SSH as root on the Droplet: `/opt/policyhuis/deploy.sh <commit> < /opt/policyhuis/compose.yaml`. A change to `deploy.sh` itself is copied to the Droplet by hand.
 
 ### Running locally
 

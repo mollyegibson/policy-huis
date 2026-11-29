@@ -1,5 +1,8 @@
-# After CI passes on a commit pushed to main, builds each image from that commit and pushes it to the GitHub Container
-# Registry, tagged with the commit and with `main`. Can also be started by hand for main's latest commit.
+# After CI passes on a commit pushed to main, builds each image from that commit, pushes it to the GitHub Container
+# Registry, tagged with the commit and with `main`, then deploys the commit on the Droplet over SSH, where the deploy
+# key can only run deploy/deploy.sh. Can also be started by hand for main's latest commit. The `production`
+# environment holds the key (secret DEPLOY_SSH_KEY), the Droplet's address (variable DEPLOY_HOST) and its host key
+# (variable DEPLOY_KNOWN_HOSTS).
 name: Deploy
 
 on:
@@ -62,3 +65,28 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:main
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+      - name: Deploy the commit on the Droplet
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" "$COMMIT" < deploy/compose.yaml
