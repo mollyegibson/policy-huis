@@ -193,7 +193,7 @@ The root `.dockerignore` is an allowlist: only the manifests, the lockfile and t
 | `python` | For each Python project: `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest` |
 | `image` | Each of the six images builds, without being pushed |
 
-`ci-passed` fails unless every job passed, and is the one check branch protection on `main` requires, so a pull request cannot merge with a failing check. The shared steps (Node 26, Corepack, `yarn install --immutable`) are a composite action, `.github/actions/setup-yarn`.
+`ci-passed` fails unless every job passed, and is the one check branch protection on `main` requires, so a pull request cannot merge with a failing check. The shared steps (Node 26, Corepack, `yarn install --immutable`) are a composite action, `.github/actions/setup-yarn`. Every action is pinned to a commit, with its release in a comment, since a tag can be moved to other code and some actions publish no major-version tag.
 
 `.github/workflows/deploy.yaml` (Deploy) runs when CI completes on a push to `main`, and only if it passed. It builds each image from that commit and pushes it to the GitHub Container Registry as `ghcr.io/<owner>/<image>`, tagged with the commit and with `main`; the deploy job follows (see [Deploying](#deploying)). Images are rebuilt after the merge rather than pushed from the pull request, because the merged commit differs from the pull request's, and a pull request's build cache is not visible to `main`. Building on the Droplet itself would need it sized for `yarn install` rather than for serving.
 
