@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url"
 
-import { Config, Context, Layer } from "effect"
+import { Config, Context, Layer, Schema } from "effect"
 import type { Option, Redacted } from "effect"
 
 import { dotEnv } from "@policyhuis/node-config"
@@ -10,9 +10,27 @@ export const BACKEND_ENV_FILE = fileURLToPath(new URL("../../.env", import.meta.
 /**
  * `backend/.env`, whose values take priority over the shell's. Every environment variable the backend reads is declared
  * in this module, each group read once at startup into its service below. Settings that are not secrets or
- * per-machine values live in `config/agent.yaml` and `config/servers.yaml` instead.
+ * per-machine values live in `config/agent.yaml` and `config/servers.yaml`, and those that differ by environment in
+ * `config/development.yaml` and `config/production.yaml`.
  */
 export const BackendEnv = dotEnv(BACKEND_ENV_FILE)
+
+export const DeploymentEnvironment = Schema.Literals(["development", "production"])
+export type DeploymentEnvironment = typeof DeploymentEnvironment.Type
+
+/**
+ * Which environment this backend runs in, selecting `config/<environment>.yaml`. Environment: `NODE_ENV`, with no
+ * default, so a production container cannot quietly start with development's settings.
+ */
+export class DeploymentConfig extends Context.Service<
+  DeploymentConfig,
+  { readonly environment: DeploymentEnvironment }
+>()("backend/DeploymentConfig") {
+  static readonly layer = Layer.effect(
+    this,
+    BackendEnv.load(Config.all({ environment: Config.schema(DeploymentEnvironment, "NODE_ENV") }))
+  )
+}
 
 /** The `app` database, which holds the traces. Environment: `APP_DATABASE_URL`. */
 export class AppDatabaseConfig extends Context.Service<
@@ -44,7 +62,7 @@ export class HttpConfig extends Context.Service<
 
 /**
  * The API key of each cloud model configuration, by its key in `config/agent.yaml`. Environment: `FRONTIER_API_KEY`,
- * `SAME_MODEL_CLOUD_API_KEY` and `OPEN_CLOUD_API_KEY`, each optional here: only the configurations `agent.yaml` offers need their keys, and
+ * `SAME_MODEL_CLOUD_API_KEY` and `OPEN_CLOUD_API_KEY`, each optional here: only the configurations the environment offers need their keys, and
  * the model layer fails at startup when one is missing. The `local` configuration needs none.
  */
 export class ModelApiKeysConfig extends Context.Service<

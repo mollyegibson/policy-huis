@@ -1,0 +1,70 @@
+# The deployment on the Droplet: the web app, the backend and the MCP servers, reached only through cloudflared.
+# Nothing publishes a port. Each service reads its secrets from its own file in /opt/policyhuis/secrets/, readable
+# only by root; `environment` sets what is the same on every deployment, and wins over the secrets file.
+# Every service runs the image built from one commit, TAG, set in /opt/policyhuis/.env.
+# For a local run built from the working tree, add compose.local.yaml (see docs/plans/deployment.md#running-locally).
+
+name: policyhuis
+
+x-service: &service
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "5"
+
+services:
+  web:
+    <<: *service
+    image: ghcr.io/mollyegibson/policyhuis-web:${TAG:?TAG is the commit to deploy}
+    environment:
+      BACKEND_UPSTREAM: backend:8080
+    depends_on: [backend]
+
+  backend:
+    <<: *service
+    image: ghcr.io/mollyegibson/policyhuis-backend:${TAG:?TAG is the commit to deploy}
+    env_file: /opt/policyhuis/secrets/backend.env
+    environment:
+      NODE_ENV: production
+      BACKEND_PORT: "8080"
+    depends_on: [sf-data, sf-docs]
+
+  sf-data:
+    <<: *service
+    image: ghcr.io/mollyegibson/policyhuis-sf-data:${TAG:?TAG is the commit to deploy}
+    env_file: /opt/policyhuis/secrets/sf-data.env
+    environment:
+      SF_DATA_PORT: "8081"
+
+  sf-docs:
+    <<: *service
+    image: ghcr.io/mollyegibson/policyhuis-sf-docs:${TAG:?TAG is the commit to deploy}
+    env_file: /opt/policyhuis/secrets/sf-docs.env
+    environment:
+      SF_DOCS_PORT: "8082"
+
+  ams-data:
+    <<: *service
+    profiles: [ams]
+    image: ghcr.io/mollyegibson/policyhuis-ams-data:${TAG:?TAG is the commit to deploy}
+    env_file: /opt/policyhuis/secrets/ams-data.env
+    environment:
+      AMS_DATA_PORT: "8083"
+
+  ams-docs:
+    <<: *service
+    profiles: [ams]
+    image: ghcr.io/mollyegibson/policyhuis-ams-docs:${TAG:?TAG is the commit to deploy}
+    env_file: /opt/policyhuis/secrets/ams-docs.env
+    environment:
+      AMS_DOCS_PORT: "8084"
+
+  cloudflared:
+    <<: *service
+    image: cloudflare/cloudflared:2026.11.0
+    command: tunnel --no-autoupdate run
+    env_file: /opt/policyhuis/secrets/cloudflared.env
+    depends_on: [web]

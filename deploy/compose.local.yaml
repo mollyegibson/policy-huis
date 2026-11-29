@@ -1,0 +1,39 @@
+# A local run of the deployment, built from the working tree, with each node's own .env as its secrets file.
+# `environment` in compose.yaml still wins, so the stack runs as production (NODE_ENV, the ports) with development keys.
+# From the repository root:
+#   TAG=local docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml up --build
+# then open http://localhost:8088. cloudflared is left out; it needs the deployment's tunnel token.
+
+services:
+  web:
+    build: { context: .., dockerfile: browser-app/Dockerfile }
+    image: policyhuis-web:local
+    ports: ["127.0.0.1:8088:8080"]
+
+  backend:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    image: policyhuis-backend:local
+    env_file: !override ../backend/.env
+
+  sf-data:
+    build: { context: .., dockerfile: san-francisco/mcp-servers/data/Dockerfile }
+    image: policyhuis-sf-data:local
+    env_file: !override ../san-francisco/mcp-servers/data/.env
+
+  sf-docs:
+    build: { context: .., dockerfile: san-francisco/mcp-servers/documents/Dockerfile }
+    image: policyhuis-sf-docs:local
+    env_file: !override ../san-francisco/mcp-servers/documents/.env
+
+  ams-data:
+    build: { context: .., dockerfile: amsterdam/mcp-servers/data/Dockerfile }
+    image: policyhuis-ams-data:local
+    env_file: !override ../amsterdam/mcp-servers/data/.env
+
+  ams-docs:
+    build: { context: .., dockerfile: amsterdam/mcp-servers/documents/Dockerfile }
+    image: policyhuis-ams-docs:local
+    env_file: !override ../amsterdam/mcp-servers/documents/.env
+
+  cloudflared:
+    profiles: [tunnel]

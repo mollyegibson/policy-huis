@@ -9,7 +9,14 @@ import { Agent } from "./agent/Agent.ts"
 import { ApiLive } from "./api/ApiLive.ts"
 import { AgentConfig } from "./config/AgentConfig.ts"
 import { EnergyConfig } from "./config/EnergyConfig.ts"
-import { AppDatabaseConfig, BackendEnv, HttpConfig, ModelApiKeysConfig } from "./config/BackendConfig.ts"
+import {
+  AppDatabaseConfig,
+  BackendEnv,
+  DeploymentConfig,
+  HttpConfig,
+  ModelApiKeysConfig
+} from "./config/BackendConfig.ts"
+import { Environment } from "./config/Environment.ts"
 import { ServerDirectory } from "./config/ServerDirectory.ts"
 import { runMigrations } from "./db/Migrations.ts"
 import { EnergyEstimator } from "./energy/EnergyEstimator.ts"
@@ -27,7 +34,13 @@ const MigrationsLive = Layer.effectDiscard(
   })
 )
 
-const Settings = Layer.mergeAll(AgentConfig.layer(), EnergyConfig.layer(), ServerDirectory.layer())
+/** The YAML settings, `agent.yaml` and `servers.yaml` each combined with the environment's file. */
+const Settings = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* Environment
+    return Layer.mergeAll(AgentConfig.layer(environment), EnergyConfig.layer(), ServerDirectory.layer(environment))
+  })
+).pipe(Layer.provide(Environment.layer))
 
 const Services = Layer.mergeAll(
   McpConnections.layer,
@@ -47,9 +60,12 @@ const HttpServerLive = Layer.unwrap(
 )
 
 /** Every environment variable the backend reads, from `.env` first, read once at startup. */
-const ConfigLive = Layer.mergeAll(AppDatabaseConfig.layer, HttpConfig.layer, ModelApiKeysConfig.layer).pipe(
-  Layer.provide(BackendEnv.layer)
-)
+const ConfigLive = Layer.mergeAll(
+  AppDatabaseConfig.layer,
+  DeploymentConfig.layer,
+  HttpConfig.layer,
+  ModelApiKeysConfig.layer
+).pipe(Layer.provide(BackendEnv.layer))
 
 /** The backend's API over HTTP. */
 export const ServerLive = HttpRouter.serve(ApiLive).pipe(

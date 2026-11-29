@@ -1,0 +1,31 @@
+# An allowlist: every image is built with the repository root as its context, and only what an image needs is sent.
+# Secrets (.env), the private CLEER factors (energy/ingest/private/), archives and results never reach a build.
+*
+
+!package.json
+!yarn.lock
+!.yarnrc.yml
+!tsconfig.base.json
+!**/package.json
+
+!backend/src
+!backend/config
+!backend/drizzle
+!backend/prompts
+!protocol/src
+!shared/node-config/src
+!san-francisco/mcp-servers/data/src
+!san-francisco/mcp-servers/documents/src
+!san-francisco/mcp-servers/documents/config
+!amsterdam/mcp-servers/data/src
+!amsterdam/mcp-servers/documents/src
+!amsterdam/mcp-servers/documents/config
+!browser-app/src
+!browser-app/index.html
+!browser-app/vite.config.ts
+!browser-app/tsconfig.json
+!browser-app/Caddyfile
+
+**/node_modules
+**/.env
+**/.env.*

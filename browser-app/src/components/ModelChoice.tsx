@@ -10,7 +10,10 @@ interface ModelChoiceProps {
   readonly onChoose: (configuration: string) => void
 }
 
-/** The model configuration that answers the next question, one button for each the backend offers. */
+/**
+ * The model configuration that answers the next question, one button for each the backend offers; nothing when it
+ * offers one, since there is no choice to make.
+ */
 export const ModelChoice = ({ offered, model, unavailable, disabled, onChoose }: ModelChoiceProps) => {
   if (unavailable) {
     return (
@@ -19,7 +22,7 @@ export const ModelChoice = ({ offered, model, unavailable, disabled, onChoose }:
       </Typography>
     )
   }
-  if (offered === null) return null
+  if (offered === null || offered.models.length < 2) return null
   return (
     <ToggleButtonGroup
       size="small"

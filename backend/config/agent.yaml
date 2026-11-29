@@ -2,9 +2,7 @@
 # Values marked provisional are not yet measured (see docs/plans/agent-loop.md#configuration).
 
 model:
-  default: open_cloud # answers a question that names no configuration
-  offered: [open_cloud, frontier] # a question may name any of these; each needs its API key in backend/.env, except local
-  configurations:
+  configurations: # which are offered, and the default, is set per environment in development.yaml and production.yaml
     open_cloud:
       provider: openai-compat
       label: Open Model

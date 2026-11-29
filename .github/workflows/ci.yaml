@@ -1,0 +1,129 @@
+# Every check a change must pass before it merges: lint, formatting, types, every TypeScript and Python test, the
+# Drizzle migrations matching the schema, and every image building. `ci-passed` is the one check branch protection
+# requires. Deploy (deploy.yaml) runs after this passes on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-yarn
+      - run: yarn lint
+
+  format-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-yarn
+      - run: yarn format:check
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-yarn
+      - run: yarn typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-yarn
+      - name: Test every workspace (server tests start PostGIS containers on the runner's Docker)
+        run: yarn test
+
+  migrations-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-yarn
+      - run: yarn workspace @policyhuis/backend db:generate
+      - name: Fail if schema.ts has changes no committed migration holds
+        run: |
+          if [ -n "$(git status --porcelain backend/drizzle)" ]; then
+            git status --porcelain backend/drizzle
+            echo "backend/src/db/schema.ts differs from the committed migrations."
+            echo "Run 'yarn workspace @policyhuis/backend db:generate' and commit what it writes to backend/drizzle/."
+            exit 1
+          fi
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - shared/ingest
+          - san-francisco/ingest/data
+          - san-francisco/ingest/documents
+          - amsterdam/ingest/data
+          - amsterdam/ingest/documents
+          - energy/ingest
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: ${{ matrix.project }}/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: policyhuis-web
+            dockerfile: browser-app/Dockerfile
+          - name: policyhuis-backend
+            dockerfile: backend/Dockerfile
+          - name: policyhuis-sf-data
+            dockerfile: san-francisco/mcp-servers/data/Dockerfile
+          - name: policyhuis-sf-docs
+            dockerfile: san-francisco/mcp-servers/documents/Dockerfile
+          - name: policyhuis-ams-data
+            dockerfile: amsterdam/mcp-servers/data/Dockerfile
+          - name: policyhuis-ams-docs
+            dockerfile: amsterdam/mcp-servers/documents/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build ${{ matrix.name }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  ci-passed:
+    if: always()
+    needs: [lint, format-check, typecheck, test, migrations-drift, python, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every check passed
+        run: |
+          echo '${{ toJson(needs) }}'
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"

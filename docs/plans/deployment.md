@@ -14,6 +14,15 @@ Recorded November 20, 2026, by the San Francisco owner:
 6. **One Droplet runs everything, behind Cloudflare Tunnel,** rather than DigitalOcean App Platform (see [Why a Droplet](#why-a-droplet)).
 7. **A new DigitalOcean account,** separate from any other project's.
 
+Recorded November 28, 2026, by the San Francisco owner:
+
+8. **Each deployable unit has its own secrets file,** so a container holds only its own node's secrets.
+9. **Every merge to `main` is built and deployed,** accepting a few seconds' downtime per service while its container is replaced; an answer streaming from the backend at that moment is cut off.
+10. **Posting evaluation results to the deployed backend needs a service token** we provision, through its own Access application (see [Access](#access)).
+11. **The browser app hides the model toggle when one configuration is offered,** as production offers only `open_cloud`.
+12. **SSH is open to every IPv4 address, with key-only login,** rather than to the team's addresses: the deploy job connects from GitHub's runners, whose addresses change with each run. Closing SSH to the internet would mean putting the Droplet and the deploy job on Tailscale.
+13. **The Droplet is in New York (NYC3),** the DigitalOcean region nearest the Neon databases in AWS `us-east-2` (Ohio), since each question makes several database queries; it has 2 GiB of memory and 1 vCPU.
+
 This deployment gives up, for now, the MVP plan's claim that each MCP server runs on its own group's hardware (see [Hosting model](mvp-technical-plan.md#hosting-model)): every server runs on the one Droplet. The servers are still separate processes that share nothing but MCP, so moving one to another machine later means changing its URL in the server directory.
 
 ## Architecture
@@ -77,13 +86,25 @@ Compared November 20, 2026:
 | Cost | One Droplet; [$12 a month for 2 GiB, $24 for 4 GiB](https://www.digitalocean.com/pricing/droplets) | [$5 a month per container at least](https://docs.digitalocean.com/products/app-platform/details/pricing), for six components |
 | Upkeep | Operating system updates, Docker and the Droplet's firewall are ours | Managed |
 
-The Droplet's size is chosen after measuring the containers' memory locally with `docker stats` while answering questions (see [Steps](#steps)).
+**Sized November 28, 2026,** from `docker stats` sampled every second while the stack, run locally with `compose.local.yaml`, answered three questions (a rule plus data, a rule, and a data question) with the dashboard's data loaded alongside each:
+
+| Container | Idle | Peak | Peak CPU, of one core |
+|---|---|---|---|
+| backend | 103 MiB | 117 MiB | 13% |
+| sf-data | 74 MiB | 79 MiB | 4% |
+| sf-docs | 71 MiB | 76 MiB | 4% |
+| web (Caddy) | 17 MiB | 20 MiB | 2% |
+| Total | 266 MiB | 292 MiB | |
+
+That is the most the deployment carries, since it answers one question at a time (`open_cloud`'s `maxConcurrentQuestions: 1`). Not measured: the two Amsterdam servers (about 75 MiB each if they match San Francisco's), `cloudflared`, and the operating system and Docker, a few hundred MiB together, for roughly 0.8 to 1 GiB in all. A 2 GiB Droplet leaves about twice that for the servers' heaps growing over days. One deploy's images take about 1.5 GB of disk, since they share the Node base image; the deploy removes images no longer used. The measurement ran on an ARM Mac rather than the Droplet's x86 Linux, and over three questions; `docker stats` on the Droplet after some days of use checks it.
 
 ## Access
 
 One Access application covers the hostname, with an Allow policy listing the invited email addresses and the one-time PIN login method. The [free plan covers up to 50 users](https://www.cloudflare.com/plans/zero-trust-services/).
 
-The dashboard needs no login. A second Access application on its paths has a Bypass policy: the dashboard page, the browser app's static assets it loads, and the dashboard's read endpoints, which the [Energy Estimates Plan](energy.md) defines. `POST /api/v1/questions` and `GET /api/v1/models` stay behind the Allow policy. Cloudflare documents that "the more specific rule takes precedence" for rules on a common root path; **(verify)** that this holds across two applications, as [Cloudflare's application paths documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) describes, and test it before the hostname is shared: an unauthenticated `POST /api/v1/questions` must be redirected to the login page.
+The dashboard needs no login. A second Access application on its paths has a Bypass policy: the dashboard page, the browser app's static assets it loads, and the dashboard's read endpoints, which the [Energy Estimates Plan](energy.md) defines. `POST /api/v1/questions` and `GET /api/v1/models` stay behind the Allow policy.
+
+A third Access application covers `POST /api/v1/evaluation-comparisons` with a Service Auth policy only, so the public dashboard's data can be posted only with a service token we provision, never by an invited user's login. The evaluation normally posts to a backend on a team machine; the token is for posting to the deployed one. Cloudflare documents that "the more specific rule takes precedence" for rules on a common root path; **(verify)** that this holds across two applications, as [Cloudflare's application paths documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) describes, and test it before the hostname is shared: an unauthenticated `POST /api/v1/questions` must be redirected to the login page.
 
 Anything automated that must ask the deployed backend, such as a later evaluation workflow, uses an [Access service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) under its own Service Auth policy, never a person's login.
 
@@ -115,27 +136,27 @@ servers:
   ams-docs: { url: http://ams-docs:8084/mcp, enabled: false }
 ```
 
-`development.yaml` has the same shape, offering `[local, open_cloud, frontier]` with `localhost` URLs. The files are not merged as YAML. Each is decoded by its own schema, and the loader combines them, failing at startup with an error naming the file to fix when:
+`development.yaml` has the same shape, offering `[open_cloud, frontier]` with `localhost` URLs. The files are not merged as YAML. Each is decoded by its own schema, and the loader combines them, failing at startup with an error naming the file to fix when:
 
 - an offered or default configuration has no entry under `agent.yaml`'s `configurations`;
 - a server in `servers.yaml` has no entry in the environment file, or the environment file names a server `servers.yaml` does not list.
 
-`model.offered`, `model.default` and each server's `url` and `enabled` move out of `agent.yaml` and `servers.yaml` into the environment files. `backend/test/Config.test.ts` loads both checked-in environments and checks that `production` offers no configuration other than `open_cloud`, so the deployed app cannot expose `frontier` through a configuration change alone.
+**Built November 28, 2026** (`backend/src/config/Environment.ts`): `model.offered`, `model.default` and each server's `url` and `enabled` are in the environment files, not in `agent.yaml` and `servers.yaml`. `backend/test/Config.test.ts` loads both checked-in environments and checks that `production` offers no configuration other than `open_cloud`, so the deployed app cannot expose `frontier` through a configuration change alone.
 
 Every image ships `backend/config/` whole, and `NODE_ENV` picks the file, so one image runs in either environment. Changing a production value is a pull request, an image build and a deploy; no deployment-only file overrides the repository.
 
 The MCP servers have no values that differ by environment: their ports, database URLs and keys are already environment variables, and their `config/*.yaml` files hold the same values everywhere. The browser app needs none either, since it calls `/api` on its own origin.
 
-Secrets come from one file on the Droplet, `/opt/policyhuis/.env`, owned by root and readable only by root, passed to each container with Compose's `env_file`. Each node's `.env`-first provider finds no `.env` inside its image and reads the environment (see `shared/node-config/src/DotEnv.ts`). Each container gets only the variables its node reads:
+Secrets come from one file per deployable unit on the Droplet, `/opt/policyhuis/secrets/<service>.env`, owned by root and readable only by root, each passed to its own container with Compose's `env_file`, so a container never holds another node's secrets. Each node's `.env`-first provider finds no `.env` inside its image and reads the environment (see `shared/node-config/src/DotEnv.ts`). What is the same on every deployment (`NODE_ENV=production`, each node's port, Caddy's upstream) is set in `deploy/compose.yaml`'s `environment`, which wins over the secrets file:
 
-| Container | Variables |
-|---|---|
-| backend | `APP_DATABASE_URL`, `BACKEND_PORT`, `OPEN_CLOUD_API_KEY`, `NODE_ENV` |
-| sf-data | `SF_DATA_READER_DATABASE_URL`, `SF_DATA_PORT` |
-| sf-docs | `SF_DOCS_READER_DATABASE_URL`, `SF_DOCS_PORT`, `OPENROUTER_API_KEY` |
-| ams-data | `AMS_DATA_READER_DATABASE_URL`, `AMS_DATA_PORT` |
-| ams-docs | `AMS_DOCS_READER_DATABASE_URL`, `AMS_DOCS_PORT`, `OPENROUTER_API_KEY` |
-| cloudflared | `TUNNEL_TOKEN` |
+| Secrets file | Variables | Set by `compose.yaml` |
+|---|---|---|
+| `backend.env` | `APP_DATABASE_URL`, `OPEN_CLOUD_API_KEY` | `NODE_ENV`, `BACKEND_PORT` |
+| `sf-data.env` | `SF_DATA_READER_DATABASE_URL` | `SF_DATA_PORT` |
+| `sf-docs.env` | `SF_DOCS_READER_DATABASE_URL`, `OPENROUTER_API_KEY` | `SF_DOCS_PORT` |
+| `ams-data.env` | `AMS_DATA_READER_DATABASE_URL` | `AMS_DATA_PORT` |
+| `ams-docs.env` | `AMS_DOCS_READER_DATABASE_URL`, `OPENROUTER_API_KEY` | `AMS_DOCS_PORT` |
+| `cloudflared.env` | `TUNNEL_TOKEN` | — |
 
 The deployment's OpenRouter keys are new keys, separate from team members' development keys, each with its own credit limit, so a key leaked from the Droplet can be revoked without stopping development, and spending by the deployment is visible on its own.
 
@@ -151,21 +172,46 @@ Each is built with the repo root as its build context, because `yarn.lock` and t
 | `policyhuis-sf-data`, `-sf-docs`, `-ams-data`, `-ams-docs` | The server's directory, `shared/node-config/` |
 | `policyhuis-web` | `browser-app/`, `protocol/`, built; only the `vite build` output reaches the Caddy stage |
 
-Each Dockerfile:
+**Built November 28, 2026.** Each Dockerfile has two stages:
 
-1. Starts from the Node 26 image and enables Corepack (installing it first if the image does not bundle it; **verify**).
-2. Copies the root `package.json`, `.yarnrc.yml` and `yarn.lock`, and the manifests and sources of its workspaces, then runs `yarn workspaces focus <workspace> --production`, which installs only that workspace's dependencies from the shared lockfile.
-3. Runs the workspace's `start` script (`node src/main.ts`) as a non-root user. TypeScript runs on Node's type stripping, as in development, so there is no compile step. Workspace packages stay symlinked from `node_modules` to their source, since Node does not strip types from files whose real path is under `node_modules`.
+1. **Dependencies.** From `node:26.9.0-trixie-slim`, which, like every Node image from 25 on, bundles neither Corepack nor Yarn, so Corepack is installed with npm at a pinned version and enabled. It copies the root `package.json`, `.yarnrc.yml` and `yarn.lock` and every workspace's `package.json` (with `COPY --parents`, so a new workspace needs no Dockerfile change), then runs `yarn workspaces focus <workspace> --production`, which installs only that workspace's dependencies from the shared lockfile. Every manifest is copied so that the lockfile resolves as it does in the repository; the build fails if `yarn.lock` changes.
+2. **Runtime.** From the same image, it copies the installed `node_modules` and the manifests, then the sources each node reads at runtime: its `src/`, the shared workspaces' `src/`, and its files beside them (the backend's `config/`, `drizzle/` and `prompts/`; the docs servers' `config/`). It runs `node src/main.ts` from the workspace's directory as the image's `node` user. TypeScript runs on Node's type stripping, as in development, so there is no compile step. Workspace packages stay symlinked from `node_modules` to their source, since Node does not strip types from files whose real path is under `node_modules`.
 
-Every build context gets the same root `.dockerignore`, which leaves out every `.env`, `node_modules`, evaluation results and archives.
+The images do not set `NODE_ENV`; Compose does (see [Configuration](#configuration)).
 
-Images are built by a GitHub Actions workflow, started by hand (`workflow_dispatch`) for one image or several, and pushed to the GitHub Container Registry, tagged with the commit. Building on the Droplet itself would need it sized for `yarn install` rather than for serving.
+The root `.dockerignore` is an allowlist: only the manifests, the lockfile and the directories above reach a build context, and every `.env` and `node_modules` is left out even within them. Secrets, `energy/ingest/private/`, archives and results therefore cannot reach an image through a new directory nobody thought to exclude.
+
+`browser-app/Dockerfile` builds the app with `vite build` in a Node stage (installing the workspace's development dependencies, which the build needs) and copies only `dist/` into `caddy:2.11.9-alpine`, with `browser-app/Caddyfile`. Caddy listens on 8080 as `nobody`, serves the app with `index.html` for any path that is not a file (so `/dashboard` loads), marks the hashed `/assets/*` immutable and `index.html` `no-cache`, and proxies `/api/*` to `BACKEND_UPSTREAM` without compression, flushing each `text/event-stream` write.
+
+**Two workflows split checking from deploying.** `.github/workflows/ci.yaml` (CI) runs on every pull request and every push to `main`, with these jobs in parallel:
+
+| Job | Checks |
+|---|---|
+| `lint`, `format-check`, `typecheck` | `yarn lint`, `yarn format:check`, `yarn typecheck` |
+| `test` | `yarn test`, every TypeScript workspace; the server tests' PostGIS containers run on the runner's Docker |
+| `migrations-drift` | `drizzle-kit generate` writes nothing, so every change to `schema.ts` has its committed migration |
+| `python` | For each Python project: `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest` |
+| `image` | Each of the six images builds, without being pushed |
+
+`ci-passed` fails unless every job passed, and is the one check branch protection on `main` requires, so a pull request cannot merge with a failing check. The shared steps (Node 26, Corepack, `yarn install --immutable`) are a composite action, `.github/actions/setup-yarn`.
+
+`.github/workflows/deploy.yaml` (Deploy) runs when CI completes on a push to `main`, and only if it passed. It builds each image from that commit and pushes it to the GitHub Container Registry as `ghcr.io/<owner>/<image>`, tagged with the commit and with `main`; the deploy job follows (see [Deploying](#deploying)). Images are rebuilt after the merge rather than pushed from the pull request, because the merged commit differs from the pull request's, and a pull request's build cache is not visible to `main`. Building on the Droplet itself would need it sized for `yarn install` rather than for serving.
 
 ## Deploying
 
-`deploy/compose.yaml` defines the containers, the network and restart policies. The `ams-data` and `ams-docs` services sit under a Compose profile, `ams`, started only once their servers are enabled in the deployed server directory.
+`deploy/compose.yaml` defines the containers, the network and restart policies; nothing publishes a port. The `ams-data` and `ams-docs` services sit under a Compose profile, `ams`, started only once their servers are enabled in `production.yaml`.
 
-Each service's image tag is its own variable in `/opt/policyhuis/.env` (`BACKEND_TAG`, `SF_DATA_TAG`, …), so deploying one service never moves another. A deploy of one service is: the image workflow builds and pushes its image for a commit, then, on the Droplet, its tag is set and `docker compose pull <service> && docker compose up -d <service>` is run. The deploy workflow may later run those commands over SSH with a deploy key; at first they are run by hand.
+Every service runs the images built from one commit, `TAG` in `/opt/policyhuis/.env`. A deploy sets `TAG` to the merged commit and runs `docker compose pull && docker compose up -d`, which replaces only the containers whose image changed. A deploy job in `deploy.yaml` will run those commands over SSH with a deploy key after the images are pushed, once the Droplet exists; the Droplet pulls from the GitHub Container Registry with a read-only token, since the images are private. Rolling back is setting `TAG` to an earlier commit.
+
+### Running locally
+
+`deploy/compose.local.yaml` builds every image from the working tree and gives each container its node's own `.env` as its secrets file; `compose.yaml`'s `environment` still wins, so the stack runs as production (`NODE_ENV=production`, the deployment's ports and server URLs) with development keys. From the repository root:
+
+```sh
+TAG=local docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml up --build -d
+```
+
+The app is then at <http://localhost:8088>; `docker compose -p policyhuis down` stops it. `cloudflared` is left out, under a `tunnel` profile, since it needs the deployment's token. Run on November 28, 2026: the backend connected to both San Francisco servers, offered only `open_cloud`, and streamed an answer through Caddy with its lookups, text and `Complete` with an energy estimate.
 
 ### Migrations against the shared `app` database
 
@@ -178,7 +224,7 @@ The backend applies pending `app` migrations at startup. With one database for t
 ## Droplet
 
 - Ubuntu LTS, with unattended security upgrades.
-- A [DigitalOcean Cloud Firewall](https://docs.digitalocean.com/products/networking/firewalls/) allowing inbound SSH only, from the team's addresses; key-only SSH, no password login. `cloudflared` needs no inbound port.
+- A [DigitalOcean Cloud Firewall](https://docs.digitalocean.com/products/networking/firewalls/) allowing inbound SSH only, from any IPv4 address (decision 12); key-only SSH, with password login refused explicitly in the SSH server's configuration. `cloudflared` needs no inbound port, and the app's users never connect to the Droplet: their requests reach it through the tunnel. Public IPv4 only; the Droplet has no IPv6 address. DigitalOcean's web console reaches the Droplet whatever the firewall allows.
 - Docker Engine with the Compose plugin; the deployment's files in `/opt/policyhuis/`.
 - Logs from each container through Docker's `local` logging driver, with size limits; the backend's spans and logs carry the request ID as in development.
 - Each container has a Compose health check. The backend and each MCP server answer one cheap request when healthy; where a node has no such route, adding one is part of [Steps](#steps).
@@ -186,12 +232,12 @@ The backend applies pending `app` migrations at startup. With one database for t
 ## Steps
 
 1. **Domain and Cloudflare.** Register a domain (at [Cloudflare Registrar](https://www.cloudflare.com/domains/) or elsewhere, with its nameservers moved to Cloudflare), create the Zero Trust organization, and enable the one-time PIN login method.
-2. **Environment files.** Add `NODE_ENV` to `BackendConfig.ts` and `backend/.env.example`, move the offered models and server URLs into `development.yaml` and `production.yaml`, and add the loader's cross-checks and the tests above.
-3. **Images.** A `Dockerfile` per deployable unit and the root `.dockerignore` that leaves out every `.env`, `energy/ingest/private/`, `node_modules`, results and archives. Run the stack locally with `deploy/compose.yaml` and the team's development keys; answer the evaluation's San Francisco questions through Caddy, and measure memory with `docker stats`.
-4. **Health checks** for the backend and the MCP servers.
-5. **Droplet.** Create the account, the Droplet sized from step 3, the firewall, Docker and `/opt/policyhuis/.env`, with the deployment's own OpenRouter keys and their credit limits.
-6. **Tunnel and Access.** Create the tunnel and its public hostname pointing at Caddy, the Allow application for the hostname, and the Bypass application for the dashboard. Check from a signed-out browser that asking redirects to the login page and that the dashboard loads.
-7. **Image workflow.** The GitHub Actions workflow that builds and pushes the images.
+2. **Environment files.** Add `NODE_ENV` to `BackendConfig.ts` and `backend/.env.example`, move the offered models and server URLs into `development.yaml` and `production.yaml`, and add the loader's cross-checks and the tests above. Built November 28, 2026.
+3. **Images.** A `Dockerfile` per deployable unit and the root `.dockerignore` (built November 28, 2026; each image starts and answers locally). Run the stack locally with `deploy/compose.yaml` and the team's development keys; answer the evaluation's San Francisco questions through Caddy, and measure memory with `docker stats`.
+4. **Health checks** for the backend and the MCP servers, so Compose starts the backend after the servers and Caddy after the backend. A request that reaches the backend while it is still starting (applying migrations, connecting to the servers) waits without an answer rather than failing, which was seen in the local run; a health check that Caddy's proxy waits on would turn that into a quick retry.
+5. **Droplet.** Create the account, the Droplet sized from step 3, the firewall, Docker, `/opt/policyhuis/.env` and the secrets files, with the deployment's own OpenRouter keys and their credit limits. The account, the Droplet and the firewall were created November 28, 2026.
+6. **Tunnel and Access.** Create the tunnel and its public hostname pointing at Caddy (`http://web:8080`), the Allow application for the hostname, the Bypass application for the dashboard, and the Service Auth application for posting evaluation results, with its service token. Check from a signed-out browser that asking redirects to the login page and that the dashboard loads, and that posting results without the token is refused.
+7. **Workflows.** `ci.yaml`, which checks every pull request and push to `main`, and `deploy.yaml`, which builds and pushes the images after CI passes on `main` (written November 28, 2026; not yet run on GitHub). Branch protection on `main` requiring `ci-passed`, set in the repository's settings.
 8. **Streaming check.** Ask, through the hostname, a question that makes the model read for longer than 100 seconds between events, and confirm keepalives keep the stream open; this settles the **(verify)** in [Streaming to the browser](agent-loop.md#streaming-to-the-browser).
 
 ## Open questions

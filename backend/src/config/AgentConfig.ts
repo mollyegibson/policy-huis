@@ -2,8 +2,9 @@ import { fileURLToPath } from "node:url"
 
 import { Context, Duration, Effect, Layer, Schema } from "effect"
 
-import { ConfigFileError, loadYaml } from "@policyhuis/node-config"
+import { ConfigFileError, decodeConfig, loadYaml } from "@policyhuis/node-config"
 
+import type { LoadedEnvironment } from "./Environment.ts"
 import { HttpUrl } from "./HttpUrl.ts"
 
 export const AGENT_CONFIG_FILE = fileURLToPath(new URL("../../config/agent.yaml", import.meta.url))
@@ -98,18 +99,22 @@ export const modelSettings = (endpoint: ModelEndpoint): Readonly<Record<string, 
         ...(endpoint.requireFirstLookup === undefined ? {} : { requireFirstLookup: endpoint.requireFirstLookup })
       }
 
-const ModelSection = Schema.Struct({
+const ModelConfigurations = Schema.Struct({
+  local: Schema.optionalKey(ModelEndpoint),
+  same_model_cloud: Schema.optionalKey(ModelEndpoint),
+  open_cloud: Schema.optionalKey(ModelEndpoint),
+  frontier: Schema.optionalKey(ModelEndpoint)
+})
+
+/** Which configurations an environment offers: the `model` section of `config/<environment>.yaml`. */
+export const ModelOffer = Schema.Struct({
   /** The configuration that answers a question that names none. */
   default: ModelConfigurationKey,
   /** The configurations a question may name; each needs its API key in `backend/.env`, except `local`. */
-  offered: Schema.NonEmptyArray(ModelConfigurationKey),
-  configurations: Schema.Struct({
-    local: Schema.optionalKey(ModelEndpoint),
-    same_model_cloud: Schema.optionalKey(ModelEndpoint),
-    open_cloud: Schema.optionalKey(ModelEndpoint),
-    frontier: Schema.optionalKey(ModelEndpoint)
-  })
-}).pipe(
+  offered: Schema.NonEmptyArray(ModelConfigurationKey)
+})
+
+const ModelSection = Schema.Struct({ ...ModelOffer.fields, configurations: ModelConfigurations }).pipe(
   Schema.check(
     Schema.makeFilter((model) => {
       const missing = model.offered.find((key) => model.configurations[key] === undefined)
@@ -162,21 +167,45 @@ const PromptSection = Schema.Struct({
   version: Schema.NonEmptyString
 })
 
-/** `backend/config/agent.yaml`: the backend's declared choices. Secrets are never here; they live in `backend/.env`. */
-export const AgentConfigFile = Schema.Struct({
-  model: ModelSection,
+const sections = {
   loop: LoopSection,
   tools: ToolsSection,
   api: ApiSection,
   trace: TraceSection,
   prompt: PromptSection
-})
+}
+
+/**
+ * `backend/config/agent.yaml`: the backend's declared choices that are the same in every environment. Secrets are
+ * never here; they live in `backend/.env`.
+ */
+export const AgentFile = Schema.Struct({ model: Schema.Struct({ configurations: ModelConfigurations }), ...sections })
+
+/** The backend's settings: `agent.yaml` with the configurations its environment offers. */
+export const AgentConfigFile = Schema.Struct({ model: ModelSection, ...sections })
 export type AgentConfigFile = typeof AgentConfigFile.Type
 
-export const loadAgentConfig = loadYaml(AgentConfigFile)
+/**
+ * `agent.yaml` with `environment`'s offer. Each file is decoded on its own first, so a problem within one names that
+ * file; an offered configuration `agent.yaml` has no entry for names the environment file.
+ */
+export const loadAgentConfig = Effect.fn("AgentConfig.load")(function* (
+  environment: LoadedEnvironment,
+  path: string = AGENT_CONFIG_FILE
+) {
+  const agent = yield* loadYaml(AgentFile)(path)
+  const encoded = yield* Schema.encodeEffect(AgentFile)(agent).pipe(
+    Effect.mapError((error) => new ConfigFileError({ path, message: error.message }))
+  )
+  return yield* decodeConfig(AgentConfigFile)(environment.path, {
+    ...encoded,
+    model: { ...encoded.model, ...environment.file.model }
+  })
+})
 
 export class AgentConfig extends Context.Service<AgentConfig, AgentConfigFile>()("backend/AgentConfig") {
-  static readonly layer = (path: string = AGENT_CONFIG_FILE) => Layer.effect(this, loadAgentConfig(path))
+  static readonly layer = (environment: LoadedEnvironment, path: string = AGENT_CONFIG_FILE) =>
+    Layer.effect(this, loadAgentConfig(environment, path))
 }
 
 /** An offered model configuration: its key and its entry. */

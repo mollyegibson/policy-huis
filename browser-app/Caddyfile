@@ -1,0 +1,22 @@
+# The deployment's web server: the built app, and /api proxied to the backend on the same origin, as the Vite dev
+# server does in development. TLS ends at Cloudflare; cloudflared reaches this over the Compose network.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	handle /api/* {
+		# A text/event-stream response is flushed as it is written, so streamed answers are not buffered.
+		reverse_proxy {$BACKEND_UPSTREAM}
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		header / Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

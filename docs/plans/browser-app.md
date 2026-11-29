@@ -75,7 +75,7 @@ From top to bottom:
 The backend offers more than one model configuration (`backend/config/agent.yaml`); a question may name one, and a question that names none goes to the default.
 
 - **The list** comes from `GET /api/v1/models` once per page load (`modelsAtom`): each configuration's key, label and model ID, and the default.
-- **The toggle** (`ModelChoice`) shows one button per configuration, labeled with its label and titled with its model ID, to the left of Ask. It is disabled while an answer streams.
+- **The toggle** (`ModelChoice`) shows one button per configuration, labeled with its label and titled with its model ID, to the left of Ask. It is disabled while an answer streams, and hidden when the backend offers one configuration, as the deployment does.
 - **The choice** is remembered in `localStorage` under `policyhuis.model`. A stored choice the backend no longer offers falls back to the default (`chosenModel`). When storage is blocked, the choice lasts until the page reloads.
 - **Asking** sends the choice as `model`. Until the list arrives, or when it cannot be fetched, the question names no model and goes to the backend's default; the page says so in place of the toggle.
 - **The answer's footer** (`AnswerFooter`), below a divider, shows a chip with a dot in the configuration's dashboard colour and its label from `Complete.model`, so it names the model that actually answered, with the model ID on hover. Beside it, the energy from `Complete.energy` is a green pill that opens a card with the estimate, the latest evaluation's mean answer from the same configuration, the model ID, SAIG's attribution and a link to the dashboard (see [Energy Estimates Plan](energy.md#under-each-answer)).

@@ -1,0 +1,12 @@
+# The deployment: the backend and the MCP servers in Docker Compose (deploy/compose.yaml), reaching each other by
+# service name. Only what differs between environments; everything else is in agent.yaml and servers.yaml.
+
+model:
+  default: open_cloud
+  offered: [open_cloud] # the deployment holds no Anthropic key; frontier is reached only from team machines
+
+servers: # every server servers.yaml lists, and no other
+  sf-data: { url: "http://sf-data:8081/mcp" }
+  sf-docs: { url: "http://sf-docs:8082/mcp" }
+  ams-data: { url: "http://ams-data:8083/mcp", enabled: false }
+  ams-docs: { url: "http://ams-docs:8084/mcp", enabled: false }

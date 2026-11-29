@@ -1,17 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Duration, Effect, Layer, Schema } from "effect"
+import { Duration, Effect, Layer } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { parse } from "yaml"
 
-import { AGENT_CONFIG_FILE, AgentConfig, AgentConfigFile, loadAgentConfig } from "../src/config/AgentConfig.ts"
+import { AgentConfig, AgentConfigFile, loadAgentConfig } from "../src/config/AgentConfig.ts"
 import { ENERGY_CONFIG_FILE, loadEnergyConfig } from "../src/config/EnergyConfig.ts"
+import type { LoadedEnvironment } from "../src/config/Environment.ts"
+import { loadEnvironment } from "../src/config/Environment.ts"
 import { ConfigFileError, decodeConfig } from "@policyhuis/node-config"
-import {
-  enabledServers,
-  loadServerDirectory,
-  SERVER_DIRECTORY_FILE,
-  ServerDirectoryFile
-} from "../src/config/ServerDirectory.ts"
+import { enabledServers, loadServerDirectory, ServerDirectoryFile } from "../src/config/ServerDirectory.ts"
 import { SystemPrompt } from "../src/loop/SystemPrompt.ts"
 
 /** Synthetic values for decoding tests only; they are not the backend's configuration. */
@@ -159,11 +156,69 @@ describe("checked-in energy.yaml", () => {
   )
 })
 
-describe("checked-in agent.yaml", () => {
-  it.effect("decodes", () =>
+/** A synthetic environment, as if read from `test.yaml`, for checking how the checked-in files combine with one. */
+const testEnvironment = (file: LoadedEnvironment["file"]): LoadedEnvironment => ({
+  name: "development",
+  path: "test.yaml",
+  file
+})
+
+const CHECKED_IN_SERVERS = {
+  "sf-data": { url: "http://localhost:1/mcp" },
+  "sf-docs": { url: "http://localhost:2/mcp" },
+  "ams-data": { url: "http://localhost:3/mcp" },
+  "ams-docs": { url: "http://localhost:4/mcp" }
+}
+
+describe("checked-in environments", () => {
+  for (const name of ["development", "production"] as const) {
+    it.effect(`${name}.yaml combines with agent.yaml and servers.yaml`, () =>
+      Effect.gen(function* () {
+        const environment = yield* loadEnvironment(name)
+        const config = yield* loadAgentConfig(environment)
+        for (const key of config.model.offered) expect(config.model.configurations[key]).toBeDefined()
+        const directory = yield* loadServerDirectory(environment)
+        expect(directory.servers.map((s) => s.name)).toContain("sf-data")
+      }).pipe(Effect.provide(NodeServices.layer))
+    )
+  }
+
+  it.effect("production offers only the open model in the cloud, so the deployment never needs an Anthropic key", () =>
     Effect.gen(function* () {
-      const config = yield* loadAgentConfig(AGENT_CONFIG_FILE)
-      for (const key of config.model.offered) expect(config.model.configurations[key]).toBeDefined()
+      const environment = yield* loadEnvironment("production")
+      expect(environment.file.model.offered).toEqual(["open_cloud"])
+    }).pipe(Effect.provide(NodeServices.layer))
+  )
+
+  it.effect("names the environment file when it offers a configuration agent.yaml has no entry for", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        loadAgentConfig(
+          testEnvironment({ model: { default: "same_model_cloud", offered: ["same_model_cloud"] }, servers: {} })
+        )
+      )
+      expect([error.path, error.message]).toEqual(["test.yaml", expect.stringContaining('"same_model_cloud"')])
+    }).pipe(Effect.provide(NodeServices.layer))
+  )
+
+  it.effect("names the environment file when it leaves out a server servers.yaml lists, or names another", () =>
+    Effect.gen(function* () {
+      const withoutOne = Object.fromEntries(Object.entries(CHECKED_IN_SERVERS).filter(([name]) => name !== "ams-docs"))
+      const missing = yield* Effect.flip(
+        loadServerDirectory(
+          testEnvironment({ model: { default: "open_cloud", offered: ["open_cloud"] }, servers: withoutOne })
+        )
+      )
+      expect([missing.path, missing.message]).toEqual(["test.yaml", expect.stringContaining('"ams-docs"')])
+      const extra = yield* Effect.flip(
+        loadServerDirectory(
+          testEnvironment({
+            model: { default: "open_cloud", offered: ["open_cloud"] },
+            servers: { ...CHECKED_IN_SERVERS, "nl-data": { url: "http://localhost:5/mcp" } }
+          })
+        )
+      )
+      expect(extra.message).toContain('"nl-data" is not listed in servers.yaml')
     }).pipe(Effect.provide(NodeServices.layer))
   )
 
@@ -172,7 +227,11 @@ describe("checked-in agent.yaml", () => {
       const prompt = yield* SystemPrompt
       expect(prompt.text.length).toBeGreaterThan(0)
     }).pipe(
-      Effect.provide(SystemPrompt.layer.pipe(Layer.provide(AgentConfig.layer()))),
+      Effect.provide(
+        SystemPrompt.layer.pipe(
+          Layer.provide(Layer.unwrap(Effect.map(loadEnvironment("development"), (env) => AgentConfig.layer(env))))
+        )
+      ),
       Effect.provide(NodeServices.layer)
     )
   )
@@ -222,13 +281,5 @@ describe("servers.yaml", () => {
       )
       expect(message).toContain(`Two servers are named "a-data"`)
     })
-  )
-
-  it.effect("decodes the checked-in server directory", () =>
-    Effect.gen(function* () {
-      const directory = yield* loadServerDirectory(SERVER_DIRECTORY_FILE)
-      expect(Schema.is(ServerDirectoryFile)(directory)).toBe(true)
-      expect(directory.servers.map((s) => s.name)).toContain("sf-data")
-    }).pipe(Effect.provide(NodeServices.layer))
   )
 })
