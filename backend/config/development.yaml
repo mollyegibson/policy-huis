@@ -7,5 +7,5 @@ model:
 servers: # every server servers.yaml lists, and no other
   sf-data: { url: "http://localhost:8081/mcp" }
   sf-docs: { url: "http://localhost:8082/mcp" }
-  ams-data: { url: "http://localhost:8083/mcp", enabled: false }
+  ams-data: { url: "http://localhost:8083/mcp" }
   ams-docs: { url: "http://localhost:8084/mcp", enabled: false }
