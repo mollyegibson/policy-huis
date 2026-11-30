@@ -1,6 +1,6 @@
 # Deployment Plan
 
-Draft, November 20, 2026. This plan hosts the whole stack (the browser app, the backend and the MCP servers) on one DigitalOcean Droplet, reached only through Cloudflare Tunnel, so the app answers questions when no team machine is running. Asking is limited to invited email addresses by Cloudflare Access; the evaluation dashboard is public. Ingestion stays on team machines.
+Draft, November 20, 2026; **deployed November 30, 2026, at <https://policyhuis.fyi>** (see [Setting up the deployment](#setting-up-the-deployment) for every step taken). This plan hosts the whole stack (the browser app, the backend and the MCP servers) on one DigitalOcean Droplet, reached only through Cloudflare Tunnel, so the app answers questions when no team machine is running. Asking is limited to invited email addresses by Cloudflare Access; the evaluation dashboard is public. Ingestion stays on team machines.
 
 ## Decisions
 
@@ -33,7 +33,7 @@ flowchart LR
     public["Anyone's browser"]
     subgraph cf["Cloudflare"]
         access["Access<br/>(email PIN; dashboard bypassed)"]
-        edge["Tunnel endpoint<br/>policyhuis.example"]
+        edge["Tunnel endpoint<br/>policyhuis.fyi"]
     end
     subgraph droplet["DigitalOcean Droplet (no inbound ports but SSH)"]
         cloudflared["cloudflared"]
@@ -61,8 +61,6 @@ flowchart LR
     sfdocs & amsdocs --> openrouter
     sfdata & sfdocs & amsdata & amsdocs --> dbs
 ```
-
-`policyhuis.example` stands for the domain, which is not yet chosen (see [Open questions](#open-questions)).
 
 | Part | Runs as | Reachable from |
 |---|---|---|
@@ -104,7 +102,9 @@ One Access application covers the hostname, with an Allow policy listing the inv
 
 The dashboard needs no login. A second Access application on its paths has a Bypass policy: the dashboard page, the browser app's static assets it loads, and the dashboard's read endpoints, which the [Energy Estimates Plan](energy.md) defines. `POST /api/v1/questions` and `GET /api/v1/models` stay behind the Allow policy.
 
-A third Access application covers `POST /api/v1/evaluation-comparisons` with a Service Auth policy only, so the public dashboard's data can be posted only with a service token we provision, never by an invited user's login. The evaluation normally posts to a backend on a team machine; the token is for posting to the deployed one. Cloudflare documents that "the more specific rule takes precedence" for rules on a common root path; **(verify)** that this holds across two applications, as [Cloudflare's application paths documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) describes, and test it before the hostname is shared: an unauthenticated `POST /api/v1/questions` must be redirected to the login page.
+A third Access application covers `POST /api/v1/evaluation-comparisons` with a Service Auth policy only, so the public dashboard's data can be posted only with a service token we provision, never by an invited user's login. The evaluation normally posts to a backend on a team machine; the token is for posting to the deployed one, which the evaluation does not yet support (it sends no `CF-Access-Client-Id` or `CF-Access-Client-Secret` header). Its Client ID and Secret are kept in a password manager, not in any `.env`, until it does.
+
+The three applications overlap, and the most specific path wins, across applications as [Cloudflare's application paths documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/) describes. **Checked November 30, 2026,** with signed-out requests to the deployed hostname: `GET /api/v1/evaluation-comparisons/latest` is answered (the Bypass application's path is more specific than the Service Auth application's `api/v1/evaluation-comparisons`, which otherwise covers it), `POST /api/v1/evaluation-comparisons` is refused with 403, and `POST /api/v1/questions` is redirected to the login page (see [Checks](#7-checks)). Access matches paths, not methods, so a public read endpoint under `api/v1/evaluation-comparisons` must be listed in the Bypass application by its own path.
 
 Anything automated that must ask the deployed backend, such as a later evaluation workflow, uses an [Access service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) under its own Service Auth policy, never a person's login.
 
@@ -132,7 +132,7 @@ model:
 servers:
   sf-data: { url: http://sf-data:8081/mcp }
   sf-docs: { url: http://sf-docs:8082/mcp }
-  ams-data: { url: http://ams-data:8083/mcp, enabled: false }
+  ams-data: { url: http://ams-data:8083/mcp }
   ams-docs: { url: http://ams-docs:8084/mcp, enabled: false }
 ```
 
@@ -199,9 +199,9 @@ The root `.dockerignore` is an allowlist: only the manifests, the lockfile and t
 
 ## Deploying
 
-`deploy/compose.yaml` defines the containers, the network and restart policies; nothing publishes a port. The `ams-data` and `ams-docs` services sit under a Compose profile, `ams`, started only once their servers are enabled in `production.yaml`.
+`deploy/compose.yaml` defines the containers, the network and restart policies; nothing publishes a port. `ams-docs` sits under a Compose profile of its own, `ams-docs`, started only once its server is enabled in `production.yaml`; `ams-data`, enabled since November 30, 2026, always runs, and the backend starts after it.
 
-Every service runs the images built from one commit, `TAG` in `/opt/policyhuis/.env`. That file's `COMPOSE_PROFILES` turns on `cloudflared` (`tunnel`), once the tunnel exists, and the Amsterdam servers (`ams`).
+Every service runs the images built from one commit, `TAG` in `/opt/policyhuis/.env`. That file's `COMPOSE_PROFILES` turns on `cloudflared` (`tunnel`), once the tunnel exists, and the Amsterdam documents server (`ams-docs`).
 
 **Each deploy is automatic.** `deploy.yaml`'s `deploy` job, after the six images are pushed, connects to the Droplet over SSH and sends the commit, with `deploy/compose.yaml` from that commit on standard input. On the Droplet, `deploy/deploy.sh`, installed by hand as `/opt/policyhuis/deploy.sh`:
 
@@ -235,28 +235,233 @@ The backend applies pending `app` migrations at startup. With one database for t
 
 ## Droplet
 
-- Ubuntu LTS, with unattended security upgrades.
+- `s-1vcpu-2gb` (Basic, Regular, 2 GiB, 1 vCPU, $12 a month) in NYC3, Ubuntu 26.04 LTS x64, with unattended security upgrades, which DigitalOcean's image turns on.
 - A [DigitalOcean Cloud Firewall](https://docs.digitalocean.com/products/networking/firewalls/) allowing inbound SSH only, from any IPv4 address (decision 12); key-only SSH, with password login refused explicitly in the SSH server's configuration. `cloudflared` needs no inbound port, and the app's users never connect to the Droplet: their requests reach it through the tunnel. Public IPv4 only; the Droplet has no IPv6 address. DigitalOcean's web console reaches the Droplet whatever the firewall allows.
-- Docker Engine with the Compose plugin; the deployment's files in `/opt/policyhuis/`.
+- Docker Engine 29.10.1 with the Compose plugin 5.8.1, from Docker's own apt repository; the deployment's files in `/opt/policyhuis/`.
 - Logs from each container through Docker's `local` logging driver, with size limits; the backend's spans and logs carry the request ID as in development.
 - Each container has a Compose health check. The backend and each MCP server answer one cheap request when healthy; where a node has no such route, adding one is part of [Steps](#steps).
 
+What is on the Droplet:
+
+| Path | Contents | Written by |
+|---|---|---|
+| `/opt/policyhuis/compose.yaml` | `deploy/compose.yaml` from the deployed commit | `deploy.sh` |
+| `/opt/policyhuis/.env` | `TAG=<commit>`, `COMPOSE_PROFILES=tunnel` | `TAG` by `deploy.sh`; the rest by hand |
+| `/opt/policyhuis/deploy.sh` | `deploy/deploy.sh`, mode 700 | By hand, with `scp` |
+| `/opt/policyhuis/deploys.log` | One line per deploy: time and commit | `deploy.sh` |
+| `/opt/policyhuis/secrets/` | One `<service>.env` per container (see [Configuration](#configuration)); directory mode 700, files 600 | By hand, on the Droplet |
+| `/root/.ssh/authorized_keys` | The team's login key and the restricted deploy key | By hand |
+| `/root/.docker/config.json` | The GitHub Container Registry login | `docker login` |
+
+## Setting up the deployment
+
+Every step taken to deploy, November 28 to 30, 2026, in order, so the deployment can be rebuilt from nothing. Commands marked **Mac** run from the repository root on a team member's machine; commands marked **Droplet** run as root in an SSH session on the Droplet. `<droplet-ip>` is the Droplet's public IPv4 address, recorded as the `DEPLOY_HOST` variable of the repository's `production` environment. No secret appears here: each is typed on the Droplet or pasted into GitHub or Cloudflare by the person creating it, never into a chat, a commit or a shell command line.
+
+### 1. DigitalOcean account and Droplet
+
+1. Sign up at <https://cloud.digitalocean.com/registrations/new> with a new account (decision 7) and add a payment method.
+2. **Mac:** make a login key for the Droplet, kept in `~/.ssh/`, never in the repository:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/policyhuis_droplet -C "policyhuis droplet"
+   pbcopy < ~/.ssh/policyhuis_droplet.pub
+   ```
+
+   Add the public half in DigitalOcean under **Settings → Security → SSH Keys → Add SSH Key**. DigitalOcean copies keys onto a Droplet only when the Droplet is created; a key added later goes into `/root/.ssh/authorized_keys` by hand through **Droplet → Access → Launch Droplet Console**.
+3. **Create → Droplets:** region **New York, NYC3**; image **Ubuntu 26.04 LTS x64**; size **Basic → Regular → 2 GB / 1 CPU** (see [sizing](#why-a-droplet)); authentication **SSH Key**, with the key from step 2 ticked; **Monitoring** on (free; graphs memory over time); no backups (the data is in Neon and the images are rebuilt from git); public IPv4 only.
+4. **Networking → Firewalls → Create Firewall:** one inbound rule, **SSH, TCP 22, from All IPv4** (decision 12), with every other inbound rule deleted; outbound left as created; applied to the Droplet.
+5. **Mac:** connect, accepting the host key, whose fingerprint is shown on first connection:
+
+   ```sh
+   ssh -i ~/.ssh/policyhuis_droplet root@<droplet-ip>
+   ```
+
+### 2. The Droplet's software
+
+**Droplet:** Docker from [Docker's apt repository](https://docs.docker.com/engine/install/ubuntu/), since Ubuntu's `docker.io` package lacks the Compose plugin:
+
+```sh
+apt-get update
+apt-get install -y ca-certificates curl
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+cat > /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+apt-get update
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+docker run --rm hello-world
+docker compose version
+```
+
+DigitalOcean's image already refuses password logins when a Droplet is created with key authentication (`sshd -T` shows `passwordauthentication no` and `kbdinteractiveauthentication no`). Two optional hardening steps, recommended but not confirmed as applied:
+
+```sh
+# Make key-only login our own setting rather than the image's; sshd uses the first value it reads, and 10- sorts first.
+cat > /etc/ssh/sshd_config.d/10-policyhuis.conf <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+EOF
+sshd -t && systemctl reload ssh
+
+# 2 GiB of swap, so running out of memory slows a container rather than killing it mid-answer.
+fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+```
+
+Keep the first SSH session open until a new `ssh` from the Mac succeeds after reloading `sshd`.
+
+### 3. Secrets files and the registry login
+
+**Droplet:** the deployment directory and one empty secrets file per running service, readable only by root:
+
+```sh
+install -d -m 700 /opt/policyhuis/secrets
+cd /opt/policyhuis/secrets
+for f in backend sf-data sf-docs ams-data; do install -m 600 /dev/null $f.env; done
+nano backend.env    # and likewise sf-data.env, sf-docs.env, ams-data.env
+```
+
+Each file holds the variables in the [secrets table](#configuration), one `NAME=value` per line, typed on the Droplet. The file names must match `compose.yaml`'s `env_file` exactly (`sf-docs.env`, not `sf-documents.env`); `ls -l /opt/policyhuis/secrets` should show every file as `-rw-------`. `NODE_ENV` and the ports are left out, since Compose sets them. The two OpenRouter keys (`OPEN_CLOUD_API_KEY`, `OPENROUTER_API_KEY`) are keys made for the deployment at <https://openrouter.ai/keys>, each with a credit limit (decision 4); the database URLs are the reader and `app` URLs the team uses.
+
+The images are private, so the Droplet logs in to the GitHub Container Registry with a classic personal access token (**GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)**) that has only the `read:packages` scope. **Droplet:**
+
+```sh
+docker login ghcr.io -u mollyegibson    # paste the token at the password prompt
+```
+
+Docker stores it in `/root/.docker/config.json`, readable only by root.
+
+### 4. GitHub
+
+1. **CI and branch protection.** Once `ci.yaml` had run once on `main` (so `ci-passed` appears in the list): **Settings → Branches → Add rule** for `main` → **Require status checks to pass before merging** → `ci-passed`. Changes to `main` then go through pull requests.
+2. **Mac:** the deploy key, with no passphrase, since the job cannot type one:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/policyhuis_deploy -C "policyhuis deploy" -N ""
+   ```
+
+3. **Mac:** install `deploy.sh` and authorize the deploy key, locked to it:
+
+   ```sh
+   scp -i ~/.ssh/policyhuis_droplet deploy/deploy.sh root@<droplet-ip>:/opt/policyhuis/deploy.sh
+   ssh -i ~/.ssh/policyhuis_droplet root@<droplet-ip> 'chmod 700 /opt/policyhuis/deploy.sh'
+   printf 'restrict,command="/opt/policyhuis/deploy.sh" %s\n' "$(cat ~/.ssh/policyhuis_deploy.pub)" \
+     | ssh -i ~/.ssh/policyhuis_droplet root@<droplet-ip> 'cat >> /root/.ssh/authorized_keys'
+   ```
+
+4. **Settings → Environments → New environment** `production`:
+   - **Deployment branches and tags:** selected branches, `main`, so only `main` can use the key.
+   - **Environment secret** `DEPLOY_SSH_KEY`: the deploy key's private half (`pbcopy < ~/.ssh/policyhuis_deploy`, the file without `.pub`).
+   - **Environment variable** `DEPLOY_HOST`: the Droplet's IPv4 address.
+   - **Environment variable** `DEPLOY_KNOWN_HOSTS`: one line, `<droplet-ip> ssh-ed25519 <host key>`, the Droplet's ED25519 host key as accepted on first connection (the line for the Droplet in `~/.ssh/known_hosts`, or `ssh-keyscan -t ed25519 <droplet-ip>` checked against the fingerprint shown then).
+
+   Once GitHub holds the private key, the local copy can be deleted (`rm ~/.ssh/policyhuis_deploy`); a lost key is replaced by repeating steps 2 to 4.
+
+### 5. First deploy
+
+Merging to `main` runs CI, then Deploy, which builds and pushes the six images and runs `deploy.sh` on the Droplet. The first deploy can also be run by hand from the Mac with the deploy key, to see any error directly: **Mac**, with the full hash of a commit whose images are already in the registry:
+
+```sh
+ssh -i ~/.ssh/policyhuis_deploy -o IdentitiesOnly=yes root@<droplet-ip> <commit> < deploy/compose.yaml
+```
+
+**Droplet:** check what is running and what was deployed:
+
+```sh
+cd /opt/policyhuis && docker compose ps && cat deploys.log
+```
+
+Before the first deploy, `/opt/policyhuis` has no `compose.yaml`, so `docker compose` there answers "no configuration file provided".
+
+### 6. Cloudflare
+
+The domain, `policyhuis.fyi`, is registered with its nameservers on Cloudflare. Everything else is in the **Zero Trust** dashboard. Cloudflare has moved some of its pages between dashboard versions; where two locations are given, one of them applies.
+
+1. **Zero Trust organization.** **Zero Trust** in the Cloudflare dashboard's sidebar → team name `policyhuis`, so the login page is `policyhuis.cloudflareaccess.com`; the **Free** plan.
+2. **One-time PIN login.** **Integrations → Identity providers → Add an identity provider → One-time PIN**, or **Settings → Authentication → Login methods → Add new → One-time PIN**. Without a login method, Access blocks invited users with no way to enter their email.
+3. **Service token.** **Access → Service Auth → Service Tokens → Create**, named `policyhuis-evaluation`. The Client Secret is shown once; the Client ID and Secret go into a password manager (see [Access](#access)).
+4. **Three Access applications,** each **Access → Applications → Add an application → Self-hosted**, each with its policy attached in the application itself:
+
+   | Application | Destinations, on `policyhuis.fyi` with no subdomain | Policy |
+   |---|---|---|
+   | PolicyHuis | No path: the whole hostname | **Allow**, Include **Emails**: the invited addresses. Login methods: One-time PIN |
+   | PolicyHuis dashboard | One destination per path: `dashboard`, `dashboard/*`, `assets/*`, `api/v1/evaluation-comparisons/latest`, `api/v1/evaluation-comparisons/*/questions/*` | **Bypass**, Include **Everyone** |
+   | PolicyHuis evaluation posting | Path `api/v1/evaluation-comparisons` | **Service Auth**, Include **Service Token** `policyhuis-evaluation` |
+
+   Access policies belong to applications, which Cloudflare enforces by hostname and path before a request reaches the tunnel; nothing about Access is set on the tunnel. Create the applications before the tunnel's route, so the hostname is never reachable without them.
+5. **Tunnel.** **Networks → Tunnels → Create a tunnel → Cloudflared**, named `policyhuis-droplet`. On the install screen choose **Docker**, but do not run the command shown: copy only its token, the `eyJ…` string after `--token`.
+6. **Droplet:** give `cloudflared` the token and turn on its profile:
+
+   ```sh
+   install -m 600 /dev/null /opt/policyhuis/secrets/cloudflared.env
+   nano /opt/policyhuis/secrets/cloudflared.env    # one line: TUNNEL_TOKEN=<token>
+   cd /opt/policyhuis
+   echo 'COMPOSE_PROFILES=tunnel' >> .env
+   docker compose up -d
+   docker compose ps
+   ```
+
+   The token is typed in an editor so it stays out of shell history. `deploy.sh` keeps `COMPOSE_PROFILES` on every later deploy. The tunnel's **Overview** in Cloudflare then shows one replica and **Healthy**.
+7. **Route.** On the tunnel, **Routes → Add route** (or **+ Add route** on its Overview) → **Published application**: subdomain empty, domain `policyhuis.fyi`, path empty, service `http://web:8080` (type HTTP, URL `web:8080`, where the form splits them). `web` is the Compose service name, which `cloudflared` reaches on the Compose network; Caddy listens on plain HTTP and Cloudflare terminates TLS. Saving the route creates the DNS record; an existing A, AAAA or CNAME record for the bare domain must be deleted first under **DNS → Records**.
+8. **HTTPS redirects.** For `policyhuis.fyi`, **SSL/TLS → Edge Certificates → Always Use HTTPS** on. Not yet done as of November 30, 2026: `http://policyhuis.fyi/dashboard` is answered over plain HTTP rather than redirected.
+
+### 7. Checks
+
+**Mac**, signed out, after any change to the Access applications:
+
+```sh
+for p in / /dashboard /api/v1/evaluation-comparisons/latest /api/v1/models; do
+  printf '%-45s ' "GET $p"; curl -s -o /dev/null -w '%{http_code}\n' "https://policyhuis.fyi$p"; done
+asset=$(curl -s https://policyhuis.fyi/dashboard | grep -oE '/assets/[^"]+\.js' | head -1)
+printf '%-45s ' "GET $asset"; curl -s -o /dev/null -w '%{http_code}\n' "https://policyhuis.fyi$asset"
+for p in /api/v1/questions /api/v1/evaluation-comparisons; do
+  printf '%-45s ' "POST $p"; curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' -d '{}' "https://policyhuis.fyi$p"; done
+```
+
+| Request, signed out | Expected | November 30, 2026 |
+|---|---|---|
+| `GET /`, `GET /api/v1/models`, `POST /api/v1/questions` | 302 to `policyhuis.cloudflareaccess.com` | 302 |
+| `GET /dashboard`, `GET /assets/…`, `GET /api/v1/evaluation-comparisons/latest`, `GET /api/v1/evaluation-comparisons/<id>/questions/<id>` | 200 | 200 |
+| `POST /api/v1/evaluation-comparisons`, without the service token | 403 | 403 |
+
+A 400 on either `POST` means the request reached the backend, which rejected the empty body: Access is not covering that path. Then sign in from a browser with an invited address: Access emails a PIN, and the chat page answers a question.
+
+### Changing the deployment later
+
+| Change | How |
+|---|---|
+| Code, `compose.yaml`, `production.yaml` | A pull request; merging deploys it |
+| A service's secret | Edit its file in `/opt/policyhuis/secrets/` on the Droplet before merging the change that needs it; for an existing secret, `docker compose up -d --force-recreate <service>` |
+| `deploy/deploy.sh` | Merge it, then copy it by hand with the `scp` and `chmod` in [GitHub](#4-github) |
+| Who may ask | The **Emails** list in the PolicyHuis application's Allow policy |
+| A new public dashboard endpoint | Add its path to the PolicyHuis dashboard application, then rerun the [checks](#7-checks) |
+| Switching on `ams-docs` | On the Droplet, fill `ams-docs.env` and set `COMPOSE_PROFILES=tunnel,ams-docs` in `/opt/policyhuis/.env`; then a pull request removing its `enabled: false` from `production.yaml` and its profile from `compose.yaml`. The profile goes on before the merge, so the deploy's Compose check finds the secrets file |
+| Rolling back | Revert the pull request and merge the revert; in an emergency, on the Droplet, `/opt/policyhuis/deploy.sh <older-commit> < /opt/policyhuis/compose.yaml` |
+| Rotating the tunnel token | **Rotate token** on the tunnel's Overview, then replace `TUNNEL_TOKEN` in `cloudflared.env` and `docker compose up -d --force-recreate cloudflared` |
+
 ## Steps
 
-1. **Domain and Cloudflare.** Register a domain (at [Cloudflare Registrar](https://www.cloudflare.com/domains/) or elsewhere, with its nameservers moved to Cloudflare), create the Zero Trust organization, and enable the one-time PIN login method.
+1. **Domain and Cloudflare.** Register a domain (at [Cloudflare Registrar](https://www.cloudflare.com/domains/) or elsewhere, with its nameservers moved to Cloudflare), create the Zero Trust organization, and enable the one-time PIN login method. Done November 30, 2026: `policyhuis.fyi`, team `policyhuis`.
 2. **Environment files.** Add `NODE_ENV` to `BackendConfig.ts` and `backend/.env.example`, move the offered models and server URLs into `development.yaml` and `production.yaml`, and add the loader's cross-checks and the tests above. Built November 28, 2026.
 3. **Images.** A `Dockerfile` per deployable unit and the root `.dockerignore` (built November 28, 2026; each image starts and answers locally). Run the stack locally with `deploy/compose.yaml` and the team's development keys; answer the evaluation's San Francisco questions through Caddy, and measure memory with `docker stats`.
 4. **Health checks** for the backend and the MCP servers, so Compose starts the backend after the servers and Caddy after the backend. A request that reaches the backend while it is still starting (applying migrations, connecting to the servers) waits without an answer rather than failing, which was seen in the local run; a health check that Caddy's proxy waits on would turn that into a quick retry.
-5. **Droplet.** Create the account, the Droplet sized from step 3, the firewall, Docker, `/opt/policyhuis/.env` and the secrets files, with the deployment's own OpenRouter keys and their credit limits. The account, the Droplet and the firewall were created November 28, 2026.
-6. **Tunnel and Access.** Create the tunnel and its public hostname pointing at Caddy (`http://web:8080`), the Allow application for the hostname, the Bypass application for the dashboard, and the Service Auth application for posting evaluation results, with its service token. Check from a signed-out browser that asking redirects to the login page and that the dashboard loads, and that posting results without the token is refused.
-7. **Workflows.** `ci.yaml`, which checks every pull request and push to `main`, and `deploy.yaml`, which builds and pushes the images after CI passes on `main` (written November 28, 2026; not yet run on GitHub). Branch protection on `main` requiring `ci-passed`, set in the repository's settings.
+5. **Droplet.** Create the account, the Droplet sized from step 3, the firewall, Docker, `/opt/policyhuis/.env` and the secrets files, with the deployment's own OpenRouter keys and their credit limits. Done November 28 to 29, 2026 (see [Setting up the deployment](#setting-up-the-deployment)).
+6. **Tunnel and Access.** Create the tunnel and its public hostname pointing at Caddy (`http://web:8080`), the Allow application for the hostname, the Bypass application for the dashboard, and the Service Auth application for posting evaluation results, with its service token. Check from a signed-out browser that asking redirects to the login page and that the dashboard loads, and that posting results without the token is refused. Done November 30, 2026, and checked (see [Checks](#7-checks)); **Always Use HTTPS** is still to turn on.
+7. **Workflows.** `ci.yaml`, which checks every pull request and push to `main`, and `deploy.yaml`, which builds and pushes the images after CI passes on `main` and deploys them. Branch protection on `main` requiring `ci-passed`, set in the repository's settings. Done November 29, 2026; both workflows have run on GitHub and deployed to the Droplet.
 8. **Streaming check.** Ask, through the hostname, a question that makes the model read for longer than 100 seconds between events, and confirm keepalives keep the stream open; this settles the **(verify)** in [Streaming to the browser](agent-loop.md#streaming-to-the-browser).
 
 ## Open questions
 
-1. **The domain name.**
+1. **The domain name.** Settled November 30, 2026: `policyhuis.fyi`.
 2. **Who holds the accounts:** DigitalOcean, Cloudflare, the domain and the deployment's OpenRouter keys are on a team member's card. Moving them to an organization's account before the hostname is shared beyond the team.
-3. **Amsterdam:** whether the deployed server directory enables `ams-data` and `ams-docs`, which depends on their corpora being loaded.
+3. **Amsterdam:** `ams-data` is enabled in the deployment from November 30, 2026; `ams-docs` waits on its corpus being ready.
 4. **The invited list:** who is on it, and who maintains it in Cloudflare.
 5. **Opening asking to the public** later needs more than Access: a challenge such as [Turnstile](https://developers.cloudflare.com/turnstile/), a per-address rate limit and a daily question budget in the backend. Out of scope here.
 
@@ -270,3 +475,7 @@ The backend applies pending `app` migrations at startup. With one database for t
 - DigitalOcean App Platform limits: <https://docs.digitalocean.com/products/app-platform/details/limits/>
 - DigitalOcean App Platform pricing: <https://docs.digitalocean.com/products/app-platform/details/pricing>
 - Neon branching: <https://neon.com/docs/introduction/branching>
+- Docker Engine on Ubuntu: <https://docs.docker.com/engine/install/ubuntu/>
+- `authorized_keys` options (`restrict`, `command=`): <https://man.openbsd.org/sshd#AUTHORIZED_KEYS_FILE_FORMAT>
+- Cloudflare Access application paths: <https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/>
+- Cloudflare Access service tokens: <https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/>
