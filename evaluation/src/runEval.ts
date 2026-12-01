@@ -70,6 +70,9 @@ const main = Effect.gen(function* () {
     return yield* new EvaluationFailed({ message: `No such question in the sets asked: ${unknown.join(", ")}` })
   }
   const selected = only === undefined ? questions : questions.filter((q) => only.includes(q.id))
+  const tests = sets.flatMap((set) =>
+    set.questions.filter((q) => selected.includes(q)).map((question) => testCaseFor(question, [set.prefix]))
+  )
 
   const fs = yield* FileSystem.FileSystem
   const runtime = yield* Effect.acquireRelease(
@@ -135,7 +138,7 @@ const main = Effect.gen(function* () {
           description: `PolicyHuis question sets: ${sets.map((set) => set.city).join(", ")} (${providers.map((p) => p.label).join(" vs ")})`,
           prompts: ["{{question}}"],
           providers: providers.map((p) => p.provider),
-          tests: selected.map(testCaseFor),
+          tests,
           outputPath: [resultsJson, resultsHtml],
           writeLatestResults: true
         },

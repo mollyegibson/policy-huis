@@ -6,9 +6,9 @@ import { Effect, Exit, Schema } from "effect"
 import type { AssertionValueFunctionContext } from "promptfoo"
 
 import { foldAnswer } from "../src/Answer.ts"
-import { toProviderResponse } from "../src/BackendProvider.ts"
+import { citiesOf, toProviderResponse } from "../src/BackendProvider.ts"
 import { loadQuestions, QuestionFile, selectSets } from "../src/Questions.ts"
-import { assertionsFor } from "../src/suite.ts"
+import { assertionsFor, testCaseFor } from "../src/suite.ts"
 import { Complete, LookupEnded, LookupStarted, Sources, TextChunk } from "@policyhuis/protocol/QuestionsApi"
 import { answer, ordinance } from "./fixtures.ts"
 
@@ -147,6 +147,7 @@ describe("toProviderResponse", () => {
         requestId,
         outcome: "answered",
         message: null,
+        cities: ["sf"],
         unavailableServers: [],
         model: { configuration: "frontier", modelId: "claude-opus-5-5" },
         usage: {
@@ -189,11 +190,30 @@ describe("toProviderResponse", () => {
       requestId,
       outcome: "answered",
       message: null,
+      cities: ["sf"],
       unavailableServers: ["sf-data"],
       model: { configuration: "local", modelId: "gpt-oss:20b" },
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null },
       energy: null
     })
     expect(toProviderResponse(foldAnswer([unavailable])).error).toBe("Unavailable: sf-data")
+  })
+})
+
+describe("the cities a question is asked about", () => {
+  it("travel from the test case's vars to the provider, one city or several", () => {
+    const question = {
+      id: "ams-data-01",
+      type: "ground" as const,
+      question: "How many homes does the city own?",
+      expect: {}
+    }
+    expect(citiesOf(testCaseFor(question, ["ams"]).vars)).toEqual(["ams"])
+    expect(citiesOf(testCaseFor(question, ["sf", "ams"]).vars)).toEqual(["sf", "ams"])
+  })
+
+  it("are none for a test case that names none, so its question is refused", () => {
+    expect(citiesOf({ id: "sf-rent-01" })).toEqual([])
+    expect(citiesOf(undefined)).toEqual([])
   })
 })

@@ -6,6 +6,8 @@ import { Sources } from "@policyhuis/protocol/QuestionsApi"
 import type { EnergyEstimate, Usage } from "@policyhuis/protocol/QuestionsApi"
 
 import { AgentConfig, modelSettings } from "../config/AgentConfig.ts"
+import type { OfferedCity } from "../config/ServerDirectory.ts"
+import { ServerDirectory } from "../config/ServerDirectory.ts"
 import { EnergyEstimator } from "../energy/EnergyEstimator.ts"
 import type { LoopSettings } from "../loop/AgentLoop.ts"
 import { runAgentLoop } from "../loop/AgentLoop.ts"
@@ -32,20 +34,31 @@ export class ModelNotOffered extends Schema.TaggedError<ModelNotOffered>()("Mode
   offered: Schema.Array(Schema.String)
 }) {}
 
-/** How to answer one question: the model configuration to answer with, the default when absent, and its evaluation run. */
+/** The question named cities the backend does not offer: those cities, and the ones it offers. */
+export class CityNotOffered extends Schema.TaggedError<CityNotOffered>()("CityNotOffered", {
+  cities: Schema.Array(Schema.String),
+  offered: Schema.Array(Schema.String)
+}) {}
+
+/**
+ * How to answer one question: the cities it is about, whose servers alone are offered for it, at least one; the model
+ * configuration to answer with, the default when absent; and its evaluation run.
+ */
 export interface AskOptions {
+  readonly cities: ReadonlyArray<string>
   readonly model?: string | undefined
   readonly evaluationRunId?: string | undefined
 }
 
 /**
- * A question's last event: how it ended, the message for the user when the answer is incomplete, the data servers
- * that could not be reached, the tokens it used and their estimated energy.
+ * A question's last event: how it ended, the message for the user when the answer is incomplete, the cities it was
+ * answered for, the data servers that could not be reached, the tokens it used and their estimated energy.
  */
 export class QuestionEnded extends Data.TaggedClass("QuestionEnded")<{
   readonly requestId: string
   readonly outcome: Outcome
   readonly message: string | null
+  readonly cities: ReadonlyArray<string>
   readonly unavailableServers: ReadonlyArray<string>
   readonly model: { readonly configuration: string; readonly modelId: string }
   readonly usage: Usage
@@ -55,22 +68,30 @@ export class QuestionEnded extends Data.TaggedClass("QuestionEnded")<{
 /** What a caller of the agent receives: the answer's events as they happen, then `QuestionEnded`. */
 export type AgentEvent = BrowserEvent | QuestionEnded
 
+/** `a`, `a and b`, `a, b and c`. */
+const listInWords = (words: ReadonlyArray<string>): string =>
+  words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`
+
+/** Appended to the system prompt, so the model declines a question about a place its tools do not cover. */
+const citiesNotice = (cities: ReadonlyArray<OfferedCity>) =>
+  `This question is about ${listInWords(cities.map((city) => city.label))}. Your tools cover only ${cities.length === 1 ? "this city" : "these cities"}. If the question is about another place, say that you cannot answer it here, and that the person can choose that city above the question box.`
+
 /** Appended to the system prompt when a server is unreachable, so the model can say what it could not check. */
 const unavailableNotice = (servers: ReadonlyArray<string>) =>
   `These data servers are unreachable for this question: ${servers.join(", ")}. Say that your answer may be missing their data.`
 
 /**
- * Answers questions: admits each one within its model configuration's limit, builds its tools and prompt, runs the
- * loop with that configuration's model, notes the servers a call showed to be unreachable, and writes the trace after
- * the answer has ended.
+ * Answers questions: admits each one within its model configuration's limit, builds its tools from its cities'
+ * servers and its prompt, runs the loop with that configuration's model, notes the servers a call showed to be
+ * unreachable, and writes the trace after the answer has ended.
  */
 export class Agent extends Context.Service<
   Agent,
   {
     readonly ask: (
       question: string,
-      options?: AskOptions
-    ) => Effect.Effect<Stream.Stream<AgentEvent>, AgentBusy | ModelNotOffered>
+      options: AskOptions
+    ) => Effect.Effect<Stream.Stream<AgentEvent>, AgentBusy | ModelNotOffered | CityNotOffered>
   }
 >()("backend/Agent") {
   static readonly layer = Layer.effect(
@@ -82,12 +103,14 @@ export class Agent extends Context.Service<
       const traces = yield* TraceStore
       const systemPrompt = yield* SystemPrompt
       const energy = yield* EnergyEstimator
+      const directory = yield* ServerDirectory
       /** Owns the trace writes, which run after each answer has ended; closed when the agent stops. */
       const background = yield* Effect.scope
 
       const answer = Effect.fn("Agent.answer")(function* (
         question: string,
         { key, endpoint, model }: AvailableModel,
+        cities: ReadonlyArray<OfferedCity>,
         evaluationRunId: string | null
       ) {
         const settings: LoopSettings = {
@@ -99,14 +122,16 @@ export class Agent extends Context.Service<
         }
         const requestId = crypto.randomUUID()
         const receivedAt = yield* Clock.currentTimeMillis
-        const tools = turnTools(yield* connections.current)
+        const chosen = new Set(cities.map((city) => city.key))
+        const tools = turnTools((yield* connections.current).filter(({ server }) => chosen.has(server.city)))
         for (const { tool, servers } of tools.collisions) {
           yield* Effect.logError(`${servers.join(" and ")} both offer the tool ${tool}; it is offered by neither`)
         }
-        const system =
-          tools.unavailable.length === 0
-            ? systemPrompt.text
-            : `${systemPrompt.text}\n\n${unavailableNotice(tools.unavailable)}`
+        const system = [
+          systemPrompt.text,
+          citiesNotice(cities),
+          ...(tools.unavailable.length === 0 ? [] : [unavailableNotice(tools.unavailable)])
+        ].join("\n\n")
         const prompt = Prompt.make([
           { role: "system", content: system },
           { role: "user", content: question }
@@ -185,6 +210,7 @@ export class Agent extends Context.Service<
                 requestId,
                 outcome: event.outcome,
                 message: event.failure === null ? null : messageFor(event.failure, requestId),
+                cities: [...chosen],
                 unavailableServers: [...servers],
                 model: { configuration: key, modelId: endpoint.modelId },
                 usage,
@@ -205,6 +231,7 @@ export class Agent extends Context.Service<
               modelId: endpoint.modelId,
               modelSettings: modelSettings(endpoint),
               evaluationRunId,
+              cities: [...chosen],
               promptVersion: systemPrompt.version,
               unavailableServers: [...(yield* Ref.get(unreachable))],
               latencyMs: endedAt - receivedAt,
@@ -223,11 +250,12 @@ export class Agent extends Context.Service<
       })
 
       /**
-       * Finds the question's model configuration, takes one of its permits and returns the answer's events; the
-       * permit is released when the stream ends, however it ends, before the trace is written. The take and the
-       * stream's construction run uninterruptibly, so an interruption between them cannot leak a permit.
+       * Finds the question's model configuration and cities, takes one of the configuration's permits and returns the
+       * answer's events; the permit is released when the stream ends, however it ends, before the trace is written.
+       * The take and the stream's construction run uninterruptibly, so an interruption between them cannot leak a
+       * permit.
        */
-      const ask = Effect.fn("Agent.ask")(function* (question: string, options: AskOptions = {}) {
+      const ask = Effect.fn("Agent.ask")(function* (question: string, options: AskOptions) {
         const requested = options.model
         const available =
           requested === undefined
@@ -239,10 +267,14 @@ export class Agent extends Context.Service<
                   ),
                 onSome: Effect.succeed
               })
+        const offered = directory.cities.map((city) => city.key)
+        const unknown = [...new Set(options.cities.filter((city) => !offered.includes(city)))]
+        if (unknown.length > 0) return yield* new CityNotOffered({ cities: unknown, offered })
+        const cities = directory.cities.filter((city) => options.cities.includes(city.key))
         const { permits } = available
         const admitted = yield* Semaphore.takeIfAvailable(permits, 1)
         if (!admitted) return yield* new AgentBusy()
-        const events = yield* answer(question, available, options.evaluationRunId ?? null).pipe(
+        const events = yield* answer(question, available, cities, options.evaluationRunId ?? null).pipe(
           Effect.onError(() => Semaphore.release(permits, 1))
         )
         return events.pipe(Stream.ensuring(Semaphore.release(permits, 1)))

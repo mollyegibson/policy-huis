@@ -19,6 +19,8 @@ export interface TraceRecord {
   readonly modelSettings: Readonly<Record<string, unknown>>
   /** The evaluation run the question was asked in, or null for a question from a user. */
   readonly evaluationRunId: string | null
+  /** The cities the question named, whose servers alone were offered for it. */
+  readonly cities: ReadonlyArray<string>
   readonly promptVersion: string
   readonly unavailableServers: ReadonlyArray<string>
   readonly latencyMs: number
@@ -105,6 +107,7 @@ const insertTrace = async (db: Database, record: TraceRecord) => {
       modelId: record.modelId,
       modelSettings: record.modelSettings,
       evaluationRunId: record.evaluationRunId,
+      cities: [...record.cities],
       promptVersion: record.promptVersion,
       outcome: traceOutcome(trace),
       steps: trace.steps,

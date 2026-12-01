@@ -36,6 +36,7 @@ const entry = (name: string, prefix: string, url: string): ServerEntry => ({
   name,
   label: name.toUpperCase(),
   prefix,
+  city: "a",
   url
 })
 

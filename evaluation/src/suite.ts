@@ -168,9 +168,13 @@ export const assertionsFor = (question: Question): ReadonlyArray<Assertion> => {
   ]
 }
 
-/** One promptfoo test per question; the prompt template is `{{question}}`. */
-export const testCaseFor = (question: Question): TestCase => ({
+/**
+ * One promptfoo test per question; the prompt template is `{{question}}`. `cities` are the backend's keys for the
+ * cities the question is about, its question file's prefix, comma-separated in `vars.cities` since promptfoo expands a
+ * list in `vars` into one test per item.
+ */
+export const testCaseFor = (question: Question, cities: ReadonlyArray<string>): TestCase => ({
   description: `${question.id}: ${question.question}`,
-  vars: { id: question.id, question: question.question },
+  vars: { id: question.id, question: question.question, cities: cities.join(",") },
   assert: [...assertionsFor(question)]
 })

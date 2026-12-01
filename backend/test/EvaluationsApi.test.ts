@@ -125,6 +125,7 @@ const recordRequest = (url: string, requestId: string, modelConfig: string, eval
       modelId: `${modelConfig}-model`,
       modelSettings: {},
       evaluationRunId,
+      cities: ["sf"],
       promptVersion: "test",
       unavailableServers: [],
       latencyMs: 500,
@@ -145,6 +146,9 @@ const UnaskedGroups = Layer.mergeAll(
     Effect.succeed(handlers.handle("ask", () => Effect.die("not asked in these tests")))
   ),
   HttpApiBuilder.group(PolicyHuisApi, "models", (handlers) =>
+    Effect.succeed(handlers.handle("list", () => Effect.die("not asked in these tests")))
+  ),
+  HttpApiBuilder.group(PolicyHuisApi, "cities", (handlers) =>
     Effect.succeed(handlers.handle("list", () => Effect.die("not asked in these tests")))
   )
 )

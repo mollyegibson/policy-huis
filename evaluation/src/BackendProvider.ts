@@ -31,10 +31,17 @@ export interface Target {
   readonly evaluationRunId: string
 }
 
-/** Asks the backend one question and collects every event it streams into the question's `Answer`. */
-export const ask = Effect.fn("BackendProvider.ask")(function* (question: string, target: Target) {
+/**
+ * Asks the backend one question about `cities`, the backend's keys for them, and collects every event it streams into
+ * the question's `Answer`.
+ */
+export const ask = Effect.fn("BackendProvider.ask")(function* (
+  question: string,
+  cities: ReadonlyArray<string>,
+  target: Target
+) {
   const client = yield* BackendClient
-  const events = yield* client.questions.ask({ payload: QuestionRequest.make({ question, ...target }) })
+  const events = yield* client.questions.ask({ payload: QuestionRequest.make({ question, cities, ...target }) })
   return foldAnswer(yield* Stream.runCollect(events))
 })
 
@@ -80,9 +87,15 @@ export const toProviderResponse = (answer: Answer): ProviderResponse => {
   }
 }
 
+/** The cities a test case names in `vars.cities` (see `testCaseFor`); empty when it names none. */
+export const citiesOf = (vars: Readonly<Record<string, unknown>> | undefined): ReadonlyArray<string> => {
+  const cities = vars?.["cities"]
+  return typeof cities === "string" ? cities.split(",").filter((city) => city.length > 0) : []
+}
+
 /**
  * A promptfoo provider that answers with the running backend's `target` model configuration, through `runtime`,
- * which provides its client. `label` names it in promptfoo's results.
+ * which provides its client, about the cities each test case names. `label` names it in promptfoo's results.
  */
 export const backendProvider = <E>(
   runtime: ManagedRuntime.ManagedRuntime<BackendClient, E>,
@@ -91,9 +104,9 @@ export const backendProvider = <E>(
 ): ApiProvider => ({
   id: () => `policyhuis-backend:${label}`,
   label,
-  callApi: (prompt) =>
+  callApi: (prompt, context) =>
     runtime.runPromise(
-      ask(prompt, target).pipe(
+      ask(prompt, citiesOf(context?.vars), target).pipe(
         Effect.match({
           onFailure: (error): ProviderResponse => ({
             error: `The backend could not answer: ${error instanceof Error ? `${error._tag}: ${error.message}` : error._tag}`

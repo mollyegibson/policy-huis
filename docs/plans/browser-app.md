@@ -9,7 +9,7 @@ This plan covers the Phase 1 prototype, enough to show the agent working, built 
 A React app in `browser-app/`, following [Front-end Code Style](../front-end-code-style.md). It:
 
 - talks only to the backend's `POST /api/v1/questions` and `GET /api/v1/models`, through `HttpApiClient` and `protocol/`'s `PolicyHuisApi`, decoding every event with `AgentStreamEvent`;
-- holds one question and its answer in memory, and asking again replaces the previous answer; the only thing stored in the browser is the viewer's model choice (see [Model choice](#model-choice)).
+- holds one question and its answer in memory, and asking again replaces the previous answer; the only things stored in the browser are the viewer's model choice (see [Model choice](#model-choice)) and city choice (see the [City Selection Plan](city-selection.md#browser-app)).
 
 Not in Phase 1: accounts, history, follow-up questions in a thread, maps, and hosting beyond the local dev server.
 
