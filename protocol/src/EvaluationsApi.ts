@@ -333,8 +333,8 @@ export class InvalidComparison extends Schema.TaggedError<InvalidComparison>()(
  * `POST /api/v1/evaluation-comparisons`: the evaluation posts a graded comparison after a run. Idempotent: a repeated
  * post of a comparison ID answers as the first did and changes nothing. Reachable only from a team machine's backend.
  *
- * `GET /api/v1/evaluation-comparisons/latest`: the latest comparison, by its start, for the dashboard, or null when
- * none has been posted. Public.
+ * `GET /api/v1/evaluation-comparisons/latest`: the comparison the dashboard shows, the one the backend's environment
+ * pins it to or else the latest by its start, or null when none has been posted. Public.
  *
  * `GET /api/v1/evaluation-comparisons/{comparisonId}/questions/{questionId}`: one question's answers in a comparison,
  * in full. Serves only answers the evaluation posted, never a user's question. Public.

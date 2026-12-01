@@ -16,7 +16,7 @@ import {
   HttpConfig,
   ModelApiKeysConfig
 } from "./config/BackendConfig.ts"
-import { Environment } from "./config/Environment.ts"
+import { DashboardConfig, Environment } from "./config/Environment.ts"
 import { ServerDirectory } from "./config/ServerDirectory.ts"
 import { runMigrations } from "./db/Migrations.ts"
 import { EnergyEstimator } from "./energy/EnergyEstimator.ts"
@@ -38,7 +38,12 @@ const MigrationsLive = Layer.effectDiscard(
 const Settings = Layer.unwrap(
   Effect.gen(function* () {
     const environment = yield* Environment
-    return Layer.mergeAll(AgentConfig.layer(environment), EnergyConfig.layer(), ServerDirectory.layer(environment))
+    return Layer.mergeAll(
+      AgentConfig.layer(environment),
+      EnergyConfig.layer(),
+      ServerDirectory.layer(environment),
+      DashboardConfig.layer(environment)
+    )
   })
 ).pipe(Layer.provide(Environment.layer))
 

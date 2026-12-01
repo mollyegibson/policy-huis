@@ -15,6 +15,7 @@ import { AgentConfig } from "../src/config/AgentConfig.ts"
 import { AppDatabaseConfig } from "../src/config/BackendConfig.ts"
 import type { EnergyConfigFile } from "../src/config/EnergyConfig.ts"
 import { EnergyConfig } from "../src/config/EnergyConfig.ts"
+import { DashboardConfig } from "../src/config/Environment.ts"
 import { FactorStore, sourceKey } from "../src/energy/FactorStore.ts"
 import { runMigrations } from "../src/db/Migrations.ts"
 import { ComparisonStore } from "../src/evaluation/ComparisonStore.ts"
@@ -31,6 +32,9 @@ import {
 } from "./support/Comparisons.ts"
 
 const POSTGRES_IMAGE = "postgres:17"
+
+/** A second comparison's ID, for the tests that store two. */
+const EARLIER_ID = "9e4f1a6b-3c4d-4e5f-8a1b-2c3d4e5f6a7b"
 
 /** A throwaway Postgres with the `app` migrations applied, as its connection URL. */
 class Database extends Context.Service<Database, string>()("test/Database") {
@@ -145,8 +149,14 @@ const UnaskedGroups = Layer.mergeAll(
   )
 )
 
-/** A backend on a local port with only the evaluations endpoint answering, writing to `url`. */
-const backend = (url: string) =>
+/** The environment file a pinned comparison is reported against. */
+const ENVIRONMENT_FILE = "test.yaml"
+
+/**
+ * A backend on a local port with only the evaluations endpoint answering, writing to `url`, its dashboard pinned to
+ * `pinned` when given.
+ */
+const backend = (url: string, pinned: string | null = null) =>
   HttpRouter.serve(
     HttpApiBuilder.layer(PolicyHuisApi).pipe(Layer.provide(Layer.mergeAll(EvaluationsLive, UnaskedGroups))),
     {
@@ -155,6 +165,7 @@ const backend = (url: string) =>
     }
   ).pipe(
     Layer.provide(ComparisonStore.layer),
+    Layer.provide(Layer.succeed(DashboardConfig, { pinned, path: ENVIRONMENT_FILE })),
     Layer.provide(Layer.succeed(AgentConfig, CONFIG)),
     Layer.provide(Layer.succeed(EnergyConfig, ENERGY)),
     Layer.provide(Layer.succeed(FactorStore, { factorsFor: () => Effect.succeed(MADE_UP_FACTORS) })),
@@ -169,12 +180,12 @@ const post = (url: string, posted: PostedComparison) =>
     return yield* client.evaluations.post({ payload: posted })
   }).pipe(Effect.provide(backend(url)))
 
-/** The latest comparison, as the dashboard reads it. */
-const latest = (url: string) =>
+/** The comparison the dashboard shows, as it reads it, from a backend pinned to `pinned` when given. */
+const latest = (url: string, pinned: string | null = null) =>
   Effect.gen(function* () {
     const client = yield* HttpApiClient.make(PolicyHuisApi)
     return yield* client.evaluations.latest()
-  }).pipe(Effect.provide(backend(url)))
+  }).pipe(Effect.provide(backend(url, pinned)))
 
 /** One question's answers in a comparison, as the dashboard reads them when a row is opened. */
 const question = (url: string, comparisonId: string, questionId: string) =>
@@ -356,6 +367,46 @@ layer(Database.layer, { timeout: 120_000 })("POST /api/v1/evaluation-comparisons
         const url = yield* Database
         yield* reset(url)
         expect(yield* latest(url)).toBeNull()
+      })
+    )
+
+    it.effect("is the comparison that started last, whichever was posted last", () =>
+      Effect.gen(function* () {
+        const url = yield* Database
+        yield* reset(url)
+        yield* post(url, comparison([answer("open_cloud")], { startedAt: "2026-11-28T12:00:00.000Z" }))
+        yield* post(
+          url,
+          comparison([answer("open_cloud")], { comparisonId: EARLIER_ID, startedAt: "2026-11-20T12:00:00.000Z" })
+        )
+        expect((yield* latest(url))?.comparisonId).toBe(COMPARISON_ID)
+      })
+    )
+
+    it.effect("is the pinned comparison when the environment pins one, though a later one is stored", () =>
+      Effect.gen(function* () {
+        const url = yield* Database
+        yield* reset(url)
+        yield* post(
+          url,
+          comparison([answer("open_cloud")], { comparisonId: EARLIER_ID, startedAt: "2026-11-20T12:00:00.000Z" })
+        )
+        yield* post(url, comparison([answer("open_cloud")], { startedAt: "2026-11-28T12:00:00.000Z" }))
+        expect((yield* latest(url, EARLIER_ID))?.comparisonId).toBe(EARLIER_ID)
+      })
+    )
+
+    it.effect("fails at startup, naming the environment file, when the pinned comparison is not stored", () =>
+      Effect.gen(function* () {
+        const url = yield* Database
+        yield* reset(url)
+        yield* post(url, comparison([answer("open_cloud")]))
+        const failure = yield* Effect.flip(latest(url, EARLIER_ID))
+        expect(failure).toMatchObject({
+          _tag: "ConfigFileError",
+          path: ENVIRONMENT_FILE,
+          message: `dashboard.comparison "${EARLIER_ID}" is not a stored comparison`
+        })
       })
     )
 

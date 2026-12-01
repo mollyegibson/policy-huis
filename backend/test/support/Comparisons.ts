@@ -24,10 +24,13 @@ export const answer = (configuration: string, overrides: Partial<PostedAnswer> =
 })
 
 /** A synthetic comparison of one question set, two questions and two checks, with `answers`. */
-export const comparison = (answers: ReadonlyArray<PostedAnswer>, overrides: { repeat?: number } = {}) =>
+export const comparison = (
+  answers: ReadonlyArray<PostedAnswer>,
+  overrides: { repeat?: number; comparisonId?: string; startedAt?: string } = {}
+) =>
   Schema.decodeUnknownSync(PostedComparison)({
-    comparisonId: COMPARISON_ID,
-    startedAt: "2026-11-27T16:48:08.000Z",
+    comparisonId: overrides.comparisonId ?? COMPARISON_ID,
+    startedAt: overrides.startedAt ?? "2026-11-27T16:48:08.000Z",
     commit: "abc123",
     repeat: overrides.repeat ?? 1,
     sets: [

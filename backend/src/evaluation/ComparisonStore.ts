@@ -5,12 +5,14 @@ import { drizzle } from "drizzle-orm/node-postgres"
 import { Context, DateTime, Effect, Layer, Redacted, Schema } from "effect"
 import pg from "pg"
 
+import { ConfigFileError } from "@policyhuis/node-config"
 import type { LatestComparison, PostedComparison, QuestionDetail } from "@policyhuis/protocol/EvaluationsApi"
 import { AnswerOutcome } from "@policyhuis/protocol/EvaluationsApi"
 
 import { AgentConfig } from "../config/AgentConfig.ts"
 import { AppDatabaseConfig } from "../config/BackendConfig.ts"
 import { EnergyConfig } from "../config/EnergyConfig.ts"
+import { DashboardConfig } from "../config/Environment.ts"
 import {
   evaluationAnswers,
   evaluationCheckResults,
@@ -61,7 +63,10 @@ export class ComparisonStore extends Context.Service<
   ComparisonStore,
   {
     readonly record: (posted: PostedComparison) => Effect.Effect<Recorded, ComparisonRejected | ComparisonWriteFailed>
-    /** The comparison that started last, as the dashboard reads it, or null when none is stored. */
+    /**
+     * The comparison the dashboard shows, as it reads it: the pinned one (`DashboardConfig`), or else the one that
+     * started last, or null when none is stored.
+     */
     readonly latest: () => Effect.Effect<LatestComparison | null, ComparisonReadFailed>
     /** One question's answers in a comparison, in full. */
     readonly question: (
@@ -72,7 +77,8 @@ export class ComparisonStore extends Context.Service<
 >()("backend/ComparisonStore") {
   /**
    * Writes and reads the `evaluation_*` tables of the `app` database (`AppDatabaseConfig`), over a pool of its own. A
-   * run is labelled with its configuration's label in `agent.yaml`.
+   * run is labelled with its configuration's label in `agent.yaml`. Fails at startup with a `ConfigFileError` naming
+   * the environment file when the comparison it pins the dashboard to is not stored.
    */
   static readonly layer = Layer.effect(
     this,
@@ -81,6 +87,7 @@ export class ComparisonStore extends Context.Service<
       const config = yield* AgentConfig
       const energyConfig = yield* EnergyConfig
       const factorStore = yield* FactorStore
+      const { pinned, path } = yield* DashboardConfig
       const configurations: Readonly<Record<string, { readonly label: string; readonly modelId: string } | undefined>> =
         config.model.configurations
       const info: ConfigurationInfo = {
@@ -92,6 +99,18 @@ export class ComparisonStore extends Context.Service<
         (opened) => Effect.promise(() => opened.end())
       )
       const db = drizzle(pool)
+      if (pinned !== null) {
+        const stored = yield* Effect.tryPromise({
+          try: () => isStored(db, pinned),
+          catch: (cause) => new ComparisonReadFailed({ message: String(cause) })
+        })
+        if (!stored) {
+          return yield* new ConfigFileError({
+            path,
+            message: `dashboard.comparison "${pinned}" is not a stored comparison`
+          })
+        }
+      }
       const attempt = <A>(run: () => Promise<A>) =>
         Effect.tryPromise({ try: run, catch: (cause) => new ComparisonWriteFailed({ message: String(cause) }) })
 
@@ -128,7 +147,7 @@ export class ComparisonStore extends Context.Service<
         }),
         latest: Effect.fn("ComparisonStore.latest")(
           function* () {
-            const stored = yield* Effect.tryPromise(() => readLatest(db))
+            const stored = yield* Effect.tryPromise(() => readShown(db, pinned))
             if (stored === null) return null
             const factors = yield* factorStore.factorsFor(Object.values(energyConfig.configurations))
             return assembleLatest(stored, info, { config: energyConfig, factors })
@@ -225,13 +244,23 @@ const insertComparison = async (tx: Transaction, posted: PostedComparison): Prom
 
 type Database = ReturnType<typeof drizzle>
 
-/** The rows of the comparison that started last, or null when none is stored. */
-const readLatest = async (db: Database) => {
-  const [comparison] = await db
-    .select()
+const isStored = async (db: Database, comparisonId: string) => {
+  const rows = await db
+    .select({ comparisonId: evaluationComparisons.comparisonId })
     .from(evaluationComparisons)
-    .orderBy(desc(evaluationComparisons.startedAt), desc(evaluationComparisons.postedAt))
-    .limit(1)
+    .where(eq(evaluationComparisons.comparisonId, comparisonId))
+  return rows.length > 0
+}
+
+/** The rows of the comparison `pinned` names, or else of the one that started last; null when none is stored. */
+const readShown = async (db: Database, pinned: string | null) => {
+  const [comparison] = await (pinned === null
+    ? db
+        .select()
+        .from(evaluationComparisons)
+        .orderBy(desc(evaluationComparisons.startedAt), desc(evaluationComparisons.postedAt))
+        .limit(1)
+    : db.select().from(evaluationComparisons).where(eq(evaluationComparisons.comparisonId, pinned)))
   if (comparison === undefined) return null
   const id = comparison.comparisonId
   const [questions, checks, answers, checkResults] = await Promise.all([

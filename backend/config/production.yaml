@@ -10,3 +10,6 @@ servers: # every server servers.yaml lists, and no other
   sf-docs: { url: "http://sf-docs:8082/mcp" }
   ams-data: { url: "http://ams-data:8083/mcp" }
   ams-docs: { url: "http://ams-docs:8084/mcp", enabled: false }
+
+dashboard:
+  comparison: c38e0ecf-89bf-476b-b82d-19dec0830273 # the run of November 28, 2026, 22:44 UTC; remove to show the latest

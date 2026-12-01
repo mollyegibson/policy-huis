@@ -13,13 +13,20 @@ import { ServerName, ServerSettings } from "./ServerDirectory.ts"
 export const environmentFile = (environment: DeploymentEnvironment): string =>
   fileURLToPath(new URL(`../../config/${environment}.yaml`, import.meta.url))
 
+/** What the dashboard shows: `comparison` pins it to one stored comparison, by its ID, rather than the latest. */
+export const DashboardSettings = Schema.Struct({
+  comparison: Schema.String.pipe(Schema.check(Schema.isUUID()))
+})
+
 /**
  * `backend/config/development.yaml` or `production.yaml`: only what differs between environments, the configurations
- * offered and each server's URL and whether it is enabled. Nothing here repeats `agent.yaml` or `servers.yaml`.
+ * offered, each server's URL and whether it is enabled, and the comparison the dashboard is pinned to, if any. Nothing
+ * here repeats `agent.yaml` or `servers.yaml`.
  */
 export const EnvironmentFile = Schema.Struct({
   model: ModelOffer,
-  servers: Schema.Record(ServerName, ServerSettings)
+  servers: Schema.Record(ServerName, ServerSettings),
+  dashboard: Schema.optionalKey(DashboardSettings)
 })
 export type EnvironmentFile = typeof EnvironmentFile.Type
 
@@ -47,4 +54,16 @@ export class Environment extends Context.Service<Environment, LoadedEnvironment>
       return yield* loadEnvironment(environment)
     })
   )
+}
+
+/**
+ * The comparison the dashboard is pinned to, or null to show the one that started last, with the environment file
+ * that pins it, so a pinned comparison that is not stored can be reported against that file.
+ */
+export class DashboardConfig extends Context.Service<
+  DashboardConfig,
+  { readonly pinned: string | null; readonly path: string }
+>()("backend/DashboardConfig") {
+  static readonly layer = (environment: LoadedEnvironment) =>
+    Layer.succeed(this, { pinned: environment.file.dashboard?.comparison ?? null, path: environment.path })
 }
