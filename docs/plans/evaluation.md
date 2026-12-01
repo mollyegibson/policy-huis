@@ -26,7 +26,7 @@ The configurations are declared in [`backend/config/agent.yaml`](../../backend/c
 - `app.requests` records `model_config`, `model_id`, `model_settings` (the configuration's effort or request options) and `evaluation_run_id`.
 - A two-step question with a tool call between the steps is tested against Claude: Claude requires a turn's thinking blocks to come back unchanged, which `Prompt.fromResponseParts` and `@effect/ai-anthropic` preserve.
 
-The API side is in [`protocol/src/QuestionsApi.ts`](../../protocol/src/QuestionsApi.ts): `QuestionRequest` takes an optional `model` and `evaluationRunId`; `GET /api/v1/models` lists the offered configurations and the default; `Complete` carries the `model` that answered, the token `usage`, with its cache-read, cache-write and reasoning counts, and the answer's estimated `energy`.
+The API side is in [`protocol/src/QuestionsApi.ts`](../../protocol/src/QuestionsApi.ts): `QuestionRequest` takes the `cities` the question is about (required since December 1, 2026; the evaluation sends each question's file's `prefix`, see the [City Selection Plan](city-selection.md#evaluation)) and an optional `model` and `evaluationRunId`; `GET /api/v1/models` lists the offered configurations and the default; `Complete` carries the `model` that answered, the token `usage`, with its cache-read, cache-write and reasoning counts, and the answer's estimated `energy`.
 
 ## The evaluation
 

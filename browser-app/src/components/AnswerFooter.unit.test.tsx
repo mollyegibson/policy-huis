@@ -7,7 +7,7 @@ const ENERGY = { wh: 0.214, cleerRelease: "TEST-RELEASE", cleerModel: "test-clee
 const MODEL = { configuration: "open_cloud", modelId: "deepseek/deepseek-v4-flash-0731" }
 
 const render = (props: { readonly energy: typeof ENERGY | null; readonly evaluationMeanWh: number | null }) =>
-  renderToStaticMarkup(<AnswerFooter model={MODEL} label="Open Model" {...props} defaultOpen />)
+  renderToStaticMarkup(<AnswerFooter model={MODEL} label="Open Model" cities="San Francisco" {...props} defaultOpen />)
 
 describe("AnswerFooter", () => {
   it("shows the estimate and the model, with the mean, the model ID, the dashboard link and the attribution", () => {

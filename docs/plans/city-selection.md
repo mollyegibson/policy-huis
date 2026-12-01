@@ -1,6 +1,6 @@
 # City Selection Plan
 
-Draft, December 1, 2026. Not built. The person asking chooses one or more cities (San Francisco, Amsterdam, and any city added later) in the browser app, and the agent is offered only those cities' MCP servers' tools for the question. Today every enabled server's tools are offered for every question (`backend/src/tools/TurnToolkit.ts`), so a question about Amsterdam can be answered, wrongly, from `sf-docs`, and the model spends tokens reading the tool descriptions of a city the question is not about.
+Drafted and **built December 1, 2026.** The person asking chooses one or more cities (San Francisco, Amsterdam, and any city added later) in the browser app, and the agent is offered only those cities' MCP servers' tools for the question. Before this, every enabled server's tools were offered for every question (`backend/src/tools/TurnToolkit.ts`), so a question about Amsterdam could be answered, wrongly, from `sf-docs`, and the model spent tokens reading the tool descriptions of a city the question was not about.
 
 "City" is the project's word for this grouping (see the [Ubiquitous Language](../ubiquitous-language.md) and the evaluation's question files, which each name a `city` and a `prefix`), so the plan uses it rather than "location".
 
@@ -89,7 +89,7 @@ A question naming a city that is not offered is refused with `400` and a new `Un
 
 1. **The handler** (`backend/src/api/`) resolves `cities` against `ServerDirectory.cities`, refusing unknown ones, and passes the resolved list, never empty, to `Agent.ask`.
 2. **`Agent.answer`** filters `connections.current` to the servers of the chosen cities before calling `turnTools`. `McpConnections` is unchanged: it still connects to every enabled server at startup and reconnects as now; the filter is per question. The unreachable-servers notice then names only the chosen cities' servers, so a question about San Francisco is not told Amsterdam's servers are down.
-3. **The system prompt** gets one generated line after the prompt file's text, as the unreachable-servers notice is added today: `This question is about: San Francisco. Your tools cover only these cities. If the question is about another place, say that you cannot answer it here, and that the person can choose that city above the question box.` The prompt file itself (`system.v3.md`) does not change, so its version and the evaluation's results for it stay comparable; the line is recorded in the trace with the rest of the prompt.
+3. **The system prompt** gets one generated line after the prompt file's text, as the unreachable-servers notice is added today: `This question is about San Francisco. Your tools cover only this city. If the question is about another place, say that you cannot answer it here, and that the person can choose that city above the question box.` (for two cities, `San Francisco and Amsterdam` and `these cities`). The prompt file itself (`system.v3.md`) does not change, so its version stays the same; the trace records the cities, from which the line follows.
 4. **The trace** records the cities: a nullable `cities text[]` column on `app.requests`, null for a question that named none, added to `backend/src/db/schema.ts` and generated with `yarn workspace @policyhuis/backend db:generate`. It only adds a nullable column, so it is safe on the shared `app` database (see [Migrations against the shared `app` database](deployment.md#migrations-against-the-shared-app-database)).
 
 Prompt caching keeps working: each city choice offers a fixed set of tools, so each has its own stable prefix.
@@ -101,7 +101,7 @@ Prompt caching keeps working: each city choice offers a fixed set of tools, so e
 - **A city with missing servers** shows them under the toggle while it is chosen: "Amsterdam's documents aren't available yet; answers can use only its data." Production shows this for Amsterdam until `ams-docs` is enabled.
 - **The question** is sent with `cities` set to every chosen key, in `servers.yaml`'s order.
 - **The answer's footer** names the city or cities it was answered for, beside the model chip, so a shared screenshot shows the scope.
-- Placeholder text in the question box follows the choice ("Ask about housing in Amsterdam…", "Ask about housing in San Francisco and Amsterdam…").
+- The question box's label follows the choice ("Ask about housing in Amsterdam…", "Ask about housing in San Francisco and Amsterdam…").
 
 ## Evaluation
 
@@ -122,6 +122,17 @@ The question files already name their city and prefix. `BackendProvider.ts` send
 3. `CityChoice` and the footer's cities in the browser app.
 4. A run on both question sets, compared with the last run before the change.
 5. Update the [Agent Loop Plan](agent-loop.md), [Browser App Plan](browser-app.md), [Evaluation Plan](evaluation.md) and the [Ubiquitous Language](../ubiquitous-language.md) (a **City choice** row).
+
+## As built
+
+Where the build differs from or adds to the sections above:
+
+- **`Complete` names the cities** the question was answered for (`cities`), so the browser app's footer shows them without keeping its own copy of what was asked.
+- **The question box's label** follows the choice ("Ask about housing in San Francisco and Amsterdam"), rather than its placeholder.
+- **Until the cities are loaded, Ask is disabled,** since every question names its cities; if `GET /api/v1/cities` fails, `CityChoice` says questions cannot be asked and to reload.
+- **The evaluation** passes each question's cities to its provider in the test case's `vars.cities`, comma-separated, because promptfoo expands a list in `vars` into one test per item (`testCaseFor` in `evaluation/src/suite.ts`, `citiesOf` in `BackendProvider.ts`).
+- **The trace column** is `app.requests.cities`, migration `0005`, null for questions asked before it.
+- Code: `backend/src/config/ServerDirectory.ts` (cities, their checks, `directoryOf`), `backend/src/agent/Agent.ts` (`CityNotOffered`, the filter and the prompt line), `backend/src/api/QuestionsHandler.ts` (`UnknownCity`, `CitiesLive`), `protocol/src/QuestionsApi.ts`, `browser-app/src/cities/` and `browser-app/src/components/CityChoice.tsx`.
 
 ## Open questions
 

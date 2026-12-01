@@ -50,7 +50,7 @@ const AccuracyCard = (pair: Pair) => {
   return (
     <Paper variant="outlined" sx={CARD_SX}>
       <Typography variant="overline" color="text.secondary">
-        Passed every check
+        Accuracy
       </Typography>
       <Stack direction="row" spacing={1} sx={{ alignItems: "baseline" }}>
         <Typography

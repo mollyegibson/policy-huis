@@ -2,7 +2,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import { describe, expect, it } from "@effect/vitest"
 import { Context, Duration, Effect, Fiber, Layer, Option, Ref, Schedule, Semaphore, Stream } from "effect"
 import { LanguageModel } from "effect/ai"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 
 import type { AgentStreamEvent } from "@policyhuis/protocol/QuestionsApi"
@@ -13,6 +13,7 @@ import { ApiLive } from "../src/api/ApiLive.ts"
 import type { AgentConfigFile } from "../src/config/AgentConfig.ts"
 import { AgentConfig } from "../src/config/AgentConfig.ts"
 import type { ServerEntry } from "../src/config/ServerDirectory.ts"
+import { directoryOf, ServerDirectory } from "../src/config/ServerDirectory.ts"
 import { EnergyEstimator } from "../src/energy/EnergyEstimator.ts"
 import { ComparisonStore } from "../src/evaluation/ComparisonStore.ts"
 import { SystemPrompt } from "../src/loop/SystemPrompt.ts"
@@ -76,6 +77,12 @@ const CONFIG: AgentConfigFile = {
   prompt: { file: "unused", version: "test" }
 }
 
+/** Two cities, `a` the default; a city is offered only when a test gives it a server. */
+const CITIES = [
+  { key: "a", label: "City A" },
+  { key: "b", label: "City B" }
+]
+
 class Traces extends Context.Service<Traces, Ref.Ref<ReadonlyArray<TraceRecord>>>()("test/Traces") {}
 
 /** Both configurations in `CONFIG`, answering from the one scripted model, each with its own permits. */
@@ -128,6 +135,7 @@ const apiLayer = (
   const connections = Layer.effect(McpConnections, makeConnections(servers, CONFIG.tools)).pipe(
     Layer.provide(FetchHttpClient.layer)
   )
+  const directory = Layer.succeed(ServerDirectory, directoryOf({ cities: CITIES, defaultCities: ["a"], servers }))
   return HttpRouter.serve(ApiLive, { disableListenLog: true, disableLogger: true }).pipe(
     Layer.provide(Agent.layer),
     Layer.provide(
@@ -139,6 +147,7 @@ const apiLayer = (
           question: () => Effect.die("not asked in these tests")
         }),
         connections,
+        directory,
         Layer.succeed(EnergyEstimator, {
           estimate: (configuration, usage) =>
             Effect.succeed(
@@ -162,10 +171,24 @@ const apiLayer = (
   )
 }
 
-const ask = (question: string, options: { readonly model?: string; readonly evaluationRunId?: string } = {}) =>
+/** Asks `question` about city `a`, unless `options` names other cities. */
+const ask = (
+  question: string,
+  options: { readonly cities?: ReadonlyArray<string>; readonly model?: string; readonly evaluationRunId?: string } = {}
+) =>
   Effect.gen(function* () {
     const client = yield* HttpApiClient.make(PolicyHuisApi)
-    return yield* client.questions.ask({ payload: QuestionRequest.make({ question, ...options }) })
+    return yield* client.questions.ask({
+      payload: QuestionRequest.make({ question, ...options, cities: options.cities ?? ["a"] })
+    })
+  })
+
+/** The status of a question posted as raw JSON, `body` as it is, for requests the typed client cannot make. */
+const postStatus = (body: unknown) =>
+  Effect.gen(function* () {
+    const request = yield* HttpClientRequest.post("/api/v1/questions").pipe(HttpClientRequest.bodyJson(body))
+    const response = yield* HttpClient.execute(request)
+    return response.status
   })
 
 const collect = (stream: Stream.Stream<AgentStreamEvent, unknown>) =>
@@ -195,7 +218,11 @@ describe("POST /api/v1/questions", () => {
           const result = yield* collect(yield* ask("What is the word?"))
           const [trace] = yield* waitForTraces(1)
           return { result, trace }
-        }).pipe(Effect.provide(apiLayer(answerScript, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
+        }).pipe(
+          Effect.provide(
+            apiLayer(answerScript, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }])
+          )
+        )
 
         const tags = events.result.filter((event) => event._tag !== "Keepalive").map((event) => event._tag)
         expect(tags).toEqual(["LookupStarted", "LookupEnded", "Sources", "TextChunk", "Complete"])
@@ -228,7 +255,9 @@ describe("POST /api/v1/questions", () => {
           const events = yield* collect(yield* ask("What is the word?"))
           yield* waitForTraces(1)
           return events
-        }).pipe(Effect.provide(apiLayer(twice, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
+        }).pipe(
+          Effect.provide(apiLayer(twice, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }]))
+        )
 
         expect(result.filter((event) => event._tag === "LookupEnded")).toHaveLength(2)
         const sources = result.filter((event) => event._tag === "Sources")
@@ -251,7 +280,9 @@ describe("POST /api/v1/questions", () => {
           const events = yield* collect(yield* ask("What is the word?"))
           const [written] = yield* waitForTraces(1)
           return { result: events, trace: written, calls: yield* Ref.get(yield* ModelCalls) }
-        }).pipe(Effect.provide(apiLayer(keyed, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
+        }).pipe(
+          Effect.provide(apiLayer(keyed, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }]))
+        )
 
         const seen = JSON.stringify(calls[1]?.prompt.content)
         expect(seen).toContain("C1")
@@ -290,7 +321,9 @@ describe("POST /api/v1/questions", () => {
 
           const third = yield* collect(yield* ask("third"))
           expect(third.at(-1)?._tag).toBe("Complete")
-        }).pipe(Effect.provide(apiLayer(script, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
+        }).pipe(
+          Effect.provide(apiLayer(script, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }]))
+        )
         yield* server.stop
       }).pipe(Effect.scoped),
     30_000
@@ -309,7 +342,7 @@ describe("POST /api/v1/questions", () => {
           Effect.provide(
             apiLayer(
               [...answerScript, ...answerScript],
-              [{ name: "a-data", label: "A", prefix: "a_", url: server.url }],
+              [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }],
               {
                 hangingTraceWrites: true
               }
@@ -331,7 +364,10 @@ describe("POST /api/v1/questions", () => {
           return yield* collect(yield* ask("slow"))
         }).pipe(
           Effect.provide(
-            apiLayer([{ parts: [], stall: true }], [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])
+            apiLayer(
+              [{ parts: [], stall: true }],
+              [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }]
+            )
           )
         )
         expect(events.some((event) => event._tag === "Keepalive")).toBe(true)
@@ -353,8 +389,8 @@ describe("POST /api/v1/questions", () => {
         const down = yield* startTestServer(0)
         yield* down.stop
         const servers: ReadonlyArray<ServerEntry> = [
-          { name: "a-data", label: "A", prefix: "a_", url: up.url },
-          { name: "b-data", label: "B", prefix: "b_", url: down.url }
+          { name: "a-data", label: "A", prefix: "a_", city: "a", url: up.url },
+          { name: "b-data", label: "B", prefix: "b_", city: "a", url: down.url }
         ]
         const { events, calls } = yield* Effect.gen(function* () {
           const events = yield* collect(yield* ask("What is the word?"))
@@ -384,7 +420,11 @@ describe("POST /api/v1/questions", () => {
           const events = yield* collect(yield* ask("What is the word?", { model: "local", evaluationRunId: runId }))
           const [trace] = yield* waitForTraces(1)
           return { complete: events.at(-1), trace }
-        }).pipe(Effect.provide(apiLayer(answerScript, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
+        }).pipe(
+          Effect.provide(
+            apiLayer(answerScript, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }])
+          )
+        )
 
         expect(complete?._tag === "Complete" ? [complete.model, complete.usage, complete.energy] : null).toEqual([
           { configuration: "local", modelId: "test-local" },
@@ -431,8 +471,133 @@ describe("POST /api/v1/questions", () => {
           const other = yield* collect(yield* ask("third", { model: "local" }))
           expect(other.at(-1)?._tag === "Complete" ? other.at(-1) : null).toMatchObject({ outcome: "answered" })
           yield* Fiber.interrupt(reading)
-        }).pipe(Effect.provide(apiLayer(script, [{ name: "a-data", label: "A", prefix: "a_", url: server.url }])))
+        }).pipe(
+          Effect.provide(apiLayer(script, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }]))
+        )
         yield* server.stop
+      }).pipe(Effect.scoped),
+    30_000
+  )
+})
+
+describe("POST /api/v1/questions, by city", () => {
+  it.live(
+    "offers the model only the named city's servers, and tells it which city the question is about",
+    () =>
+      Effect.gen(function* () {
+        const a = yield* startTestServer(0)
+        const b = yield* startTestServer(0)
+        const servers: ReadonlyArray<ServerEntry> = [
+          { name: "a-data", label: "A", prefix: "a_", city: "a", url: a.url },
+          { name: "b-data", label: "B", prefix: "b_", city: "b", url: b.url }
+        ]
+        const { cityA, both, completes, trace } = yield* Effect.gen(function* () {
+          const first = yield* collect(yield* ask("What is the word?", { cities: ["a"] }))
+          const second = yield* collect(yield* ask("What is the word?", { cities: ["b", "a"] }))
+          const calls = yield* Ref.get(yield* ModelCalls)
+          const [trace] = yield* waitForTraces(1)
+          return { cityA: calls[0], both: calls[2], completes: [first.at(-1), second.at(-1)], trace }
+        }).pipe(Effect.provide(apiLayer([...answerScript, ...answerScript], servers)))
+
+        expect(cityA?.toolNames).toEqual(["a_echo"])
+        expect(JSON.stringify(cityA?.prompt.content)).toContain(
+          "This question is about City A. Your tools cover only this city."
+        )
+        expect(both?.toolNames.slice().sort()).toEqual(["a_echo", "b_echo"])
+        expect(JSON.stringify(both?.prompt.content)).toContain(
+          "This question is about City A and City B. Your tools cover only these cities."
+        )
+        expect(completes.map((event) => (event?._tag === "Complete" ? event.cities : null))).toEqual([
+          ["a"],
+          ["a", "b"]
+        ])
+        expect(trace?.cities).toEqual(["a"])
+        yield* a.stop
+        yield* b.stop
+      }).pipe(Effect.scoped),
+    30_000
+  )
+
+  it.live(
+    "reports only the named cities' unreachable servers",
+    () =>
+      Effect.gen(function* () {
+        const up = yield* startTestServer(0)
+        const down = yield* startTestServer(0)
+        yield* down.stop
+        const servers: ReadonlyArray<ServerEntry> = [
+          { name: "a-data", label: "A", prefix: "a_", city: "a", url: up.url },
+          { name: "b-data", label: "B", prefix: "b_", city: "b", url: down.url }
+        ]
+        const { events, calls } = yield* Effect.gen(function* () {
+          const events = yield* collect(yield* ask("What is the word?", { cities: ["a"] }))
+          return { events, calls: yield* Ref.get(yield* ModelCalls) }
+        }).pipe(Effect.provide(apiLayer(answerScript, servers)))
+
+        const complete = events.at(-1)
+        expect(complete?._tag === "Complete" ? complete.unavailableServers : null).toEqual([])
+        expect(JSON.stringify(calls[0]?.prompt.content)).not.toContain("unreachable")
+        yield* up.stop
+      }).pipe(Effect.scoped),
+    30_000
+  )
+
+  it.live(
+    "turns away a city it does not offer with 400, naming the ones it does, without asking the model",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* startTestServer(0)
+        const { error, calls } = yield* Effect.gen(function* () {
+          const error = yield* ask("What is the word?", { cities: ["a", "b", "z"] }).pipe(Effect.flip)
+          return { error, calls: yield* Ref.get(yield* ModelCalls) }
+        }).pipe(
+          Effect.provide(
+            apiLayer(answerScript, [{ name: "a-data", label: "A", prefix: "a_", city: "a", url: server.url }])
+          )
+        )
+        expect(error._tag === "UnknownCity" ? [error.cities, error.offered] : error._tag).toEqual([["b", "z"], ["a"]])
+        expect(calls).toEqual([])
+        yield* server.stop
+      }).pipe(Effect.scoped),
+    30_000
+  )
+
+  it.live(
+    "refuses a question that names no city with 400",
+    () =>
+      Effect.gen(function* () {
+        const statuses = yield* Effect.gen(function* () {
+          return [
+            yield* postStatus({ question: "What is the word?" }),
+            yield* postStatus({ question: "What is the word?", cities: [] })
+          ]
+        }).pipe(Effect.provide(apiLayer(answerScript, [])))
+        expect(statuses).toEqual([400, 400])
+      }).pipe(Effect.scoped),
+    30_000
+  )
+})
+
+describe("GET /api/v1/cities", () => {
+  it.live(
+    "lists the cities with a server, in order, with their servers, and the default",
+    () =>
+      Effect.gen(function* () {
+        const servers: ReadonlyArray<ServerEntry> = [
+          { name: "b-data", label: "B Data", prefix: "b_", city: "b", url: "http://localhost:1/mcp" },
+          { name: "a-data", label: "A Data", prefix: "a_", city: "a", url: "http://localhost:2/mcp" }
+        ]
+        const listing = yield* Effect.gen(function* () {
+          const client = yield* HttpApiClient.make(PolicyHuisApi)
+          return yield* client.cities.list()
+        }).pipe(Effect.provide(apiLayer([], servers)))
+        expect(listing).toEqual({
+          default: ["a"],
+          cities: [
+            { key: "a", label: "City A", servers: [{ name: "a-data", label: "A Data" }], missing: [] },
+            { key: "b", label: "City B", servers: [{ name: "b-data", label: "B Data" }], missing: [] }
+          ]
+        })
       }).pipe(Effect.scoped),
     30_000
   )

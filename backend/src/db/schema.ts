@@ -41,6 +41,8 @@ export const requests = app.table(
     modelSettings: jsonb("model_settings").notNull().default({}),
     /** The evaluation run the question was asked in; null for a question from a user. */
     evaluationRunId: uuid("evaluation_run_id"),
+    /** The cities the question named, whose servers alone were offered for it; null for a question asked before cities. */
+    cities: text("cities").array(),
     promptVersion: text("prompt_version").notNull(),
     outcome: text("outcome").notNull(),
     steps: integer("steps").notNull(),

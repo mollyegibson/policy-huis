@@ -1,6 +1,7 @@
 import ElectricBoltOutlined from "@mui/icons-material/ElectricBoltOutlined"
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown"
 import KeyboardArrowUp from "@mui/icons-material/KeyboardArrowUp"
+import PlaceOutlined from "@mui/icons-material/PlaceOutlined"
 import { Box, ButtonBase, Collapse, Divider, Link, Paper, Stack, Typography } from "@mui/material"
 import { alpha } from "@mui/material/styles"
 import { useState } from "react"
@@ -16,6 +17,8 @@ interface AnswerFooterProps {
   readonly model: { readonly configuration: string; readonly modelId: string }
   /** The name the model goes by, such as "Open Model". */
   readonly label: string
+  /** The cities the answer is about, in words, such as "San Francisco and Amsterdam". */
+  readonly cities: string
   /** Null when the answer has no estimate, as for a configuration without CLEER factors. */
   readonly energy: EnergyEstimate | null
   /** The latest evaluation's mean answer from the same configuration; null when it has none. */
@@ -69,8 +72,15 @@ const EnergyDetails = ({
   </Paper>
 )
 
-/** Under an answer: its estimated energy, which opens its details, and the model that wrote it. */
-export const AnswerFooter = ({ model, label, energy, evaluationMeanWh, defaultOpen = false }: AnswerFooterProps) => {
+/** Under an answer: its estimated energy, which opens its details, the cities it is about and the model that wrote it. */
+export const AnswerFooter = ({
+  model,
+  label,
+  cities,
+  energy,
+  evaluationMeanWh,
+  defaultOpen = false
+}: AnswerFooterProps) => {
   const [open, setOpen] = useState(defaultOpen)
   return (
     <Stack spacing={2}>
@@ -93,6 +103,10 @@ export const AnswerFooter = ({ model, label, energy, evaluationMeanWh, defaultOp
               {open ? <KeyboardArrowUp fontSize="small" /> : <KeyboardArrowDown fontSize="small" />}
             </ButtonBase>
           )}
+          <Box sx={{ ...PILL_SX, bgcolor: "action.hover" }}>
+            <PlaceOutlined fontSize="small" sx={{ color: "text.secondary" }} aria-hidden />
+            <Typography variant="body2">{cities}</Typography>
+          </Box>
           <Box sx={{ ...PILL_SX, bgcolor: "action.hover" }} title={model.modelId}>
             <Box
               sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: configurationColor(model.configuration, 0) }}

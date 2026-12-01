@@ -5,9 +5,10 @@ import { Citation } from "./Citation.ts"
 import { EvaluationsApi } from "./EvaluationsApi.ts"
 
 /**
- * One question. `model` names the model configuration to answer it, as `GET /api/v1/models` lists them; without it,
- * the backend's default answers. `evaluationRunId` marks the question as part of an evaluation run, and is written to
- * its trace.
+ * One question. `cities` names the cities it is about, as `GET /api/v1/cities` lists them, at least one: only their
+ * servers' tools are offered for it. `model` names the model configuration to answer it, as `GET /api/v1/models`
+ * lists them; without it, the backend's default answers. `evaluationRunId` marks the question as part of an
+ * evaluation run, and is written to its trace.
  */
 export class QuestionRequest extends Schema.Class<QuestionRequest>("QuestionRequest")({
   question: Schema.String.pipe(
@@ -15,6 +16,9 @@ export class QuestionRequest extends Schema.Class<QuestionRequest>("QuestionRequ
       Schema.isMinLength(1, { message: "A question must not be empty" }),
       Schema.isMaxLength(2000, { message: "A question must be at most 2,000 characters" })
     )
+  ),
+  cities: Schema.Array(Schema.NonEmptyString).pipe(
+    Schema.check(Schema.isMinLength(1, { message: "Name at least one city" }))
   ),
   model: Schema.optionalKey(Schema.NonEmptyString),
   evaluationRunId: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isUUID())))
@@ -107,8 +111,8 @@ export type EnergyEstimate = typeof EnergyEstimate.Type
 
 /**
  * The last event of every stream that is not interrupted. `message` explains, for the user, why an answer is
- * incomplete, and is null when answered; `unavailableServers` names the data servers that could not be reached;
- * `model` is the model configuration that answered and its model ID; `usage` is the tokens the model read and wrote;
+ * incomplete, and is null when answered; `cities` are the cities the question named, whose servers alone it was
+ * answered from; `unavailableServers` names the data servers that could not be reached; `model` is the model configuration that answered and its model ID; `usage` is the tokens the model read and wrote;
  * `energy` is their estimated energy, null for a configuration the backend does not estimate or when its factors are
  * not loaded.
  */
@@ -116,6 +120,7 @@ export class Complete extends Schema.TaggedClass<Complete>()("Complete", {
   requestId: Schema.String.pipe(Schema.check(Schema.isUUID())),
   outcome: Schema.Literals(["answered", "step_limit", "context_limit", "truncated", "failed"]),
   message: Schema.NullOr(Schema.String),
+  cities: Schema.Array(Schema.String),
   unavailableServers: Schema.Array(Schema.String),
   model: Schema.Struct({ configuration: Schema.String, modelId: Schema.String }),
   usage: Usage,
@@ -146,12 +151,23 @@ export class UnknownModel extends Schema.TaggedError<UnknownModel>()(
   { httpApiStatus: 400 }
 ) {}
 
+/** Returned as `400` before the stream starts, when a question names a city the backend does not offer. */
+export class UnknownCity extends Schema.TaggedError<UnknownCity>()(
+  "UnknownCity",
+  {
+    cities: Schema.Array(Schema.String),
+    offered: Schema.Array(Schema.String),
+    message: Schema.String
+  },
+  { httpApiStatus: 400 }
+) {}
+
 /** `POST /api/v1/questions`: one question in, a stream of server-sent events out, always ending with `Complete`. */
 export const QuestionsApi = HttpApiGroup.make("questions").add(
   HttpApiEndpoint.post("ask", "/questions", {
     payload: QuestionRequest,
     success: HttpApiSchema.StreamSse({ data: AgentStreamEvent }),
-    error: [AgentUnavailable, UnknownModel]
+    error: [AgentUnavailable, UnknownModel, UnknownCity]
   })
 )
 
@@ -179,9 +195,34 @@ export const ModelsApi = HttpApiGroup.make("models").add(
   HttpApiEndpoint.get("list", "/models", { success: OfferedModels })
 )
 
+/**
+ * One city a question may name: its key, the label to show for it, its servers the backend answers from, and the
+ * labels of its servers this deployment does not run, whose data its answers cannot use.
+ */
+export const OfferedCity = Schema.Struct({
+  key: Schema.String,
+  label: Schema.String,
+  servers: Schema.Array(Schema.Struct({ name: Schema.String, label: Schema.String })),
+  missing: Schema.Array(Schema.String)
+})
+export type OfferedCity = typeof OfferedCity.Type
+
+/** The cities a question may name, in the backend's order, and those the browser app starts with chosen. */
+export const OfferedCities = Schema.Struct({
+  default: Schema.Array(Schema.String),
+  cities: Schema.Array(OfferedCity)
+})
+export type OfferedCities = typeof OfferedCities.Type
+
+/** `GET /api/v1/cities`: the cities a question may name. */
+export const CitiesApi = HttpApiGroup.make("cities").add(
+  HttpApiEndpoint.get("list", "/cities", { success: OfferedCities })
+)
+
 /** The backend's API; every path is under `/api/v1`, so a later breaking change can live beside it as `/api/v2`. */
 export const PolicyHuisApi = HttpApi.make("policyhuis")
   .add(QuestionsApi)
   .add(ModelsApi)
+  .add(CitiesApi)
   .add(EvaluationsApi)
   .prefix("/api/v1")

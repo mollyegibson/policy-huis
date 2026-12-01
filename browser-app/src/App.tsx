@@ -1,7 +1,10 @@
 import { Container, Stack } from "@mui/material"
 
+import { citiesLabel } from "./cities/cities.ts"
+import { useCityChoice } from "./cities/useCityChoice.ts"
 import { Answer } from "./components/Answer.tsx"
 import { AnswerFooter } from "./components/AnswerFooter.tsx"
+import { CityChoice } from "./components/CityChoice.tsx"
 import { Lookups } from "./components/Lookups.tsx"
 import { ModelChoice } from "./components/ModelChoice.tsx"
 import { Notices } from "./components/Notices.tsx"
@@ -16,6 +19,7 @@ import { useAsk } from "./questions/useAsk.ts"
 export const App = () => {
   const { state, streaming, notices, ask, stop } = useAsk()
   const { offered, model, choose, unavailable } = useModelChoice()
+  const city = useCityChoice()
   const { state: comparison } = useComparison()
   return (
     <Container maxWidth="md" sx={{ py: 4 }}>
@@ -27,18 +31,33 @@ export const App = () => {
         />
         <QuestionForm
           streaming={streaming}
+          canAsk={city.cities !== null}
+          label={
+            city.cities === null
+              ? "Ask about housing policy"
+              : `Ask about housing in ${citiesLabel(city.offered, city.cities)}`
+          }
           onAsk={(question) => {
-            ask(question, model)
+            if (city.cities !== null) ask(question, city.cities, model)
           }}
           onStop={stop}
           beside={
-            <ModelChoice
-              offered={offered}
-              model={model}
-              unavailable={unavailable}
-              disabled={streaming}
-              onChoose={choose}
-            />
+            <Stack spacing={1}>
+              <CityChoice
+                offered={city.offered}
+                cities={city.cities}
+                unavailable={city.unavailable}
+                disabled={streaming}
+                onToggle={city.toggle}
+              />
+              <ModelChoice
+                offered={offered}
+                model={model}
+                unavailable={unavailable}
+                disabled={streaming}
+                onChoose={choose}
+              />
+            </Stack>
           }
         />
         {state !== null && <Lookups lookups={state.lookups} finished={state.complete !== null} />}
@@ -47,6 +66,7 @@ export const App = () => {
           <AnswerFooter
             model={state.complete.model}
             label={modelLabel(offered, state.complete.model.configuration)}
+            cities={citiesLabel(city.offered, state.complete.cities)}
             energy={state.complete.energy}
             evaluationMeanWh={
               comparison.status === "ready"

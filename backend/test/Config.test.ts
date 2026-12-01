@@ -8,7 +8,7 @@ import { ENERGY_CONFIG_FILE, loadEnergyConfig } from "../src/config/EnergyConfig
 import type { LoadedEnvironment } from "../src/config/Environment.ts"
 import { loadEnvironment } from "../src/config/Environment.ts"
 import { ConfigFileError, decodeConfig } from "@policyhuis/node-config"
-import { enabledServers, loadServerDirectory, ServerDirectoryFile } from "../src/config/ServerDirectory.ts"
+import { directoryOf, loadServerDirectory, ServerDirectoryFile } from "../src/config/ServerDirectory.ts"
 import { SystemPrompt } from "../src/loop/SystemPrompt.ts"
 
 /** Synthetic values for decoding tests only; they are not the backend's configuration. */
@@ -62,7 +62,11 @@ prompt:
 
 const agent = (yaml: string) => decodeConfig(AgentConfigFile)("agent.yaml", parse(yaml))
 
-const servers = (yaml: string) => decodeConfig(ServerDirectoryFile)("servers.yaml", parse(yaml))
+/** One city, `a`, the default, before the servers `yaml` lists. */
+const ONE_CITY = "cities:\n  - key: a\n    label: A\ndefaultCities: [a]\n"
+
+const servers = (yaml: string, cities: string = ONE_CITY) =>
+  decodeConfig(ServerDirectoryFile)("servers.yaml", parse(`${cities}${yaml}`))
 
 const failureMessage = <A>(effect: Effect.Effect<A, ConfigFileError>) =>
   effect.pipe(
@@ -179,9 +183,39 @@ describe("checked-in environments", () => {
         for (const key of config.model.offered) expect(config.model.configurations[key]).toBeDefined()
         const directory = yield* loadServerDirectory(environment)
         expect(directory.servers.map((s) => s.name)).toContain("sf-data")
+        expect(directoryOf(directory).cities.map((c) => c.key)).toContain("sf")
       }).pipe(Effect.provide(NodeServices.layer))
     )
   }
+
+  for (const name of ["development", "production"] as const) {
+    it.effect(`${name} offers both cities, San Francisco with both its servers, starting with San Francisco`, () =>
+      Effect.gen(function* () {
+        const directory = directoryOf(yield* loadServerDirectory(yield* loadEnvironment(name)))
+        expect(directory.defaultCities).toEqual(["sf"])
+        expect(directory.cities.map((c) => c.key)).toEqual(["sf", "ams"])
+        expect(directory.cities[0]?.servers.map((s) => s.name)).toEqual(["sf-data", "sf-docs"])
+      }).pipe(Effect.provide(NodeServices.layer))
+    )
+  }
+
+  it.effect("names the environment file when no server of a default city is enabled", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        loadServerDirectory(
+          testEnvironment({
+            model: { default: "open_cloud", offered: ["open_cloud"] },
+            servers: {
+              ...CHECKED_IN_SERVERS,
+              "sf-data": { url: "http://localhost:1/mcp", enabled: false },
+              "sf-docs": { url: "http://localhost:2/mcp", enabled: false }
+            }
+          })
+        )
+      )
+      expect([error.path, error.message]).toEqual(["test.yaml", 'The default city "sf" has no enabled server'])
+    }).pipe(Effect.provide(NodeServices.layer))
+  )
 
   it.effect("production offers only the open model in the cloud, so the deployment never needs an Anthropic key", () =>
     Effect.gen(function* () {
@@ -238,11 +272,12 @@ describe("checked-in environments", () => {
 })
 
 describe("servers.yaml", () => {
-  const entry = (name: string, prefix: string) => `
+  const entry = (name: string, prefix: string, city: string = "a") => `
   - name: ${name}
     label: ${name}
     url: http://localhost:8081/mcp
-    prefix: ${prefix}`
+    prefix: ${prefix}
+    city: ${city}`
 
   it.effect("rejects two servers with one name or one prefix", () =>
     Effect.gen(function* () {
@@ -275,11 +310,51 @@ describe("servers.yaml", () => {
       const directory = yield* servers(
         `servers:${entry("a-data", "a_")}${entry("b-data", "b_")}\n    enabled: false${entry("c-data", "c_")}\n    enabled: true`
       )
-      expect(enabledServers(directory).servers.map((s) => s.name)).toEqual(["a-data", "c-data"])
+      expect(directoryOf(directory).servers.map((s) => s.name)).toEqual(["a-data", "c-data"])
       const message = yield* failureMessage(
         servers(`servers:${entry("a-data", "a_")}${entry("a-data", "b_")}\n    enabled: false`)
       )
       expect(message).toContain(`Two servers are named "a-data"`)
+    })
+  )
+
+  it.effect("offers a city with at least one enabled server, naming the servers it is missing", () =>
+    Effect.gen(function* () {
+      const directory = yield* servers(
+        `servers:${entry("a-data", "a_")}${entry("b-data", "b_", "b")}${entry("b-docs", "b_docs_", "b")}\n    enabled: false${entry("c-data", "c_", "c")}\n    enabled: false`,
+        "cities:\n  - key: a\n    label: A\n  - key: b\n    label: B\n  - key: c\n    label: C\ndefaultCities: [a]\n"
+      )
+      expect(directoryOf(directory).cities).toEqual([
+        { key: "a", label: "A", servers: [{ name: "a-data", label: "a-data" }], missing: [] },
+        { key: "b", label: "B", servers: [{ name: "b-data", label: "b-data" }], missing: ["b-docs"] }
+      ])
+    })
+  )
+
+  it.effect("rejects a server or default naming an unlisted city, and two cities with one key or label", () =>
+    Effect.gen(function* () {
+      const unlisted = yield* failureMessage(
+        servers(`servers:${entry("a-data", "a_", "z")}`, "cities:\n  - key: a\n    label: A\ndefaultCities: [y]\n")
+      )
+      expect(unlisted).toContain(`Server "a-data" names the city "z", which cities does not list`)
+      expect(unlisted).toContain(`The default city "y" is not listed under cities`)
+      const twice = yield* failureMessage(
+        servers(
+          `servers:${entry("a-data", "a_")}`,
+          "cities:\n  - key: a\n    label: A\n  - key: a\n    label: B\n  - key: c\n    label: A\ndefaultCities: [a]\n"
+        )
+      )
+      expect(twice).toContain(`Two cities have the key "a"`)
+      expect(twice).toContain(`Two cities are labelled "A"`)
+    })
+  )
+
+  it.effect("rejects an empty list of default cities", () =>
+    Effect.gen(function* () {
+      const message = yield* failureMessage(
+        servers(`servers:${entry("a-data", "a_")}`, "cities:\n  - key: a\n    label: A\ndefaultCities: []\n")
+      )
+      expect(message).toContain("Name at least one default city")
     })
   )
 })
