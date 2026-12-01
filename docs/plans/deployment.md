@@ -117,7 +117,7 @@ The backend's configuration is split by what each value varies with, following t
 | Varies with | Where | Values |
 |---|---|---|
 | Nothing | `backend/config/agent.yaml`, `backend/config/servers.yaml` | Every model configuration's settings, the loop, tools, keepalive, trace and prompt settings; each server's name, label and tool prefix |
-| The environment | `backend/config/development.yaml`, `backend/config/production.yaml` | The model configurations offered and the default; each server's URL and whether it is enabled |
+| The environment | `backend/config/development.yaml`, `backend/config/production.yaml` | The model configurations offered and the default; each server's URL and whether it is enabled; the comparison the dashboard is pinned to, if any |
 | The machine, or secret | Environment variables (`backend/.env` locally) | Database URL, port, API keys, `NODE_ENV` |
 
 There are two environments, `development` (a team machine) and `production` (the Droplet); there is no staging. **`NODE_ENV`**, read in `BackendConfig.ts`, selects the environment file. It has no default: unset or any other value fails at startup with a `ConfigFileError`, so a production container cannot quietly start with development's `localhost` server URLs. Each team member's `backend/.env` sets `NODE_ENV=development`, and `deploy/compose.yaml` sets `NODE_ENV=production` for the backend.
@@ -134,12 +134,17 @@ servers:
   sf-docs: { url: http://sf-docs:8082/mcp }
   ams-data: { url: http://ams-data:8083/mcp }
   ams-docs: { url: http://ams-docs:8084/mcp, enabled: false }
+dashboard:
+  comparison: c38e0ecf-89bf-476b-b82d-19dec0830273 # optional; without it, the latest comparison
 ```
 
 `development.yaml` has the same shape, offering `[open_cloud, frontier]` with `localhost` URLs. The files are not merged as YAML. Each is decoded by its own schema, and the loader combines them, failing at startup with an error naming the file to fix when:
 
 - an offered or default configuration has no entry under `agent.yaml`'s `configurations`;
-- a server in `servers.yaml` has no entry in the environment file, or the environment file names a server `servers.yaml` does not list.
+- a server in `servers.yaml` has no entry in the environment file, or the environment file names a server `servers.yaml` does not list;
+- `dashboard.comparison` names a comparison the `app` database does not hold (checked when the backend connects to it).
+
+**The dashboard can be pinned** to an earlier comparison, so a run that went wrong can be taken off the public dashboard without deleting it. Without `dashboard.comparison`, `GET /api/v1/evaluation-comparisons/latest` serves the comparison that started last; with it, that comparison, whatever has been posted since. Reposting an earlier comparison changes nothing, since a repeated comparison ID is ignored. Pinning and unpinning are pull requests to `production.yaml`; every comparison stays stored. Production was pinned November 30, 2026, to the run of November 28, 22:44 UTC (`c38e0ecf-…`); development is not pinned, so a team machine's dashboard shows its newest run.
 
 **Built November 28, 2026** (`backend/src/config/Environment.ts`): `model.offered`, `model.default` and each server's `url` and `enabled` are in the environment files, not in `agent.yaml` and `servers.yaml`. `backend/test/Config.test.ts` loads both checked-in environments and checks that `production` offers no configuration other than `open_cloud`, so the deployed app cannot expose `frontier` through a configuration change alone.
 
@@ -441,6 +446,7 @@ A 400 on either `POST` means the request reached the backend, which rejected the
 | A service's secret | Edit its file in `/opt/policyhuis/secrets/` on the Droplet before merging the change that needs it; for an existing secret, `docker compose up -d --force-recreate <service>` |
 | `deploy/deploy.sh` | Merge it, then copy it by hand with the `scp` and `chmod` in [GitHub](#4-github) |
 | Who may ask | The **Emails** list in the PolicyHuis application's Allow policy |
+| What the public dashboard shows | `dashboard.comparison` in `production.yaml`, a comparison ID from the run's `evaluation/results/<run>/comparison.json`; remove it to show the latest. A pull request; the deploy fails if the comparison is not stored |
 | A new public dashboard endpoint | Add its path to the PolicyHuis dashboard application, then rerun the [checks](#7-checks) |
 | Switching on `ams-docs` | On the Droplet, fill `ams-docs.env` and set `COMPOSE_PROFILES=tunnel,ams-docs` in `/opt/policyhuis/.env`; then a pull request removing its `enabled: false` from `production.yaml` and its profile from `compose.yaml`. The profile goes on before the merge, so the deploy's Compose check finds the secrets file |
 | Rolling back | Revert the pull request and merge the revert; in an emergency, on the Droplet, `/opt/policyhuis/deploy.sh <older-commit> < /opt/policyhuis/compose.yaml` |

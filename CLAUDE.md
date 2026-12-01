@@ -147,6 +147,7 @@ When guidance conflicts, higher sources win:
 - [Netherlands Ingestion and Tools Plan](./docs/plans/netherlands-ingestion.md): loading the Dutch sources, designing the Dutch data server's tools, and the draft Amsterdam and cross-city questions
 - [Evaluation and Model Comparison Plan](./docs/plans/evaluation.md): choosing the model per question, Claude as the frontier model, the promptfoo evaluation and its checks, and the browser app's model choice
 - [Energy Estimates Plan](./docs/plans/energy.md): each answer's energy from CLEER's per-token factors (loaded into the `app` database, never in the repository), shown under the answer and beside each configuration's accuracy on a public dashboard tab
+- [City Selection Plan](./docs/plans/city-selection.md): choosing one or more cities in the browser app, so a question is offered only those cities' MCP servers (draft, not built)
 - [Deployment Plan](./docs/plans/deployment.md): the web app, backend and MCP servers on one DigitalOcean Droplet behind Cloudflare Tunnel, asking limited by Cloudflare Access, the dashboard public
 
 # Contributing
