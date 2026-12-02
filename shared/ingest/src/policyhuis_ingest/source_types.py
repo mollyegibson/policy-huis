@@ -5,7 +5,8 @@ import json
 import logging
 import re
 import zipfile
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
@@ -14,7 +15,7 @@ from urllib.parse import quote
 import pdfplumber
 import yaml
 from pdfplumber.utils import cluster_objects
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
 from pypdf import PdfReader
 
 from policyhuis_ingest.bwb import (
@@ -132,6 +133,27 @@ class CsvDownloadSource(BaseModel):
     longitude_field: str | None = None
 
 
+class ZipCsvDownloadSource(BaseModel):
+    """A ZIP file holding one CSV, downloaded from a stable URL.
+
+    The version is the date of the CSV entry inside the ZIP, as recorded in the archive. `fields`, when given, keeps
+    only those columns in each row's record; the downloaded ZIP is still archived whole, and the selection is recorded
+    in the load manifest's row filter so the projection is auditable. `retention: latest` makes a load replace the rows
+    of earlier loads of this source, as for a full register snapshot.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["zip_csv_download"]
+    url: str
+    title: str
+    publisher: str
+    format: Literal["zip"]
+    license: str | None = None
+    fields: tuple[str, ...] = ()
+    retention: Literal["all", "latest"] = "all"
+
+
 class EpOnlineSource(BaseModel):
     """A file from RVO's EP-Online public API for the Dutch energy label register.
 
@@ -140,6 +162,12 @@ class EpOnlineSource(BaseModel):
     `downloadUrl` for the ZIP of the file itself; the token is never stored. The API key is a secret: it is passed to
     `download` by the caller, from settings, and must not appear in config files. The file is one ZIP holding one CSV
     whose first lines are metadata records; the rows follow the header line that starts with `Registratiedatum;`.
+
+    `bag_prefixes` keeps only the rows whose BAG verblijfsobject, ligplaats or standplaats ID starts with one of these
+    municipality codes, which narrows the national register to the city; the downloaded file is archived whole.
+    `retention: latest` makes a load
+    replace the rows of earlier loads of this source: the file is the whole current register, so past months would be
+    superseded snapshots in the raw table. The archived files still keep every load.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -149,6 +177,16 @@ class EpOnlineSource(BaseModel):
     title: str
     publisher: str
     format: Literal["zip"]
+    bag_prefixes: tuple[str, ...] = ()
+    retention: Literal["all", "latest"] = "all"
+
+    @field_validator("bag_prefixes")
+    @classmethod
+    def _prefixes_are_municipality_codes(cls, prefixes: tuple[str, ...]) -> tuple[str, ...]:
+        for prefix in prefixes:
+            if re.fullmatch(r"[0-9]{4}", prefix) is None:
+                raise ValueError(f"{prefix!r}: a BAG prefix is four digits")
+        return prefixes
 
 
 class CbsOdataSource(BaseModel):
@@ -182,6 +220,7 @@ type Source = (
     | PdfSource
     | HalJsonApiSource
     | CsvDownloadSource
+    | ZipCsvDownloadSource
     | EpOnlineSource
     | CbsOdataSource
     | BwbSource
@@ -196,6 +235,7 @@ class _SourcesFile(BaseModel):
         | PdfSource
         | HalJsonApiSource
         | CsvDownloadSource
+        | ZipCsvDownloadSource
         | EpOnlineSource
         | CbsOdataSource
         | BwbSource,
@@ -222,6 +262,7 @@ class SourceMetadata:
     license: str | None
     source_version: date
     source_url: str
+    row_filter: str | None = None
 
 
 @dataclass(frozen=True)
@@ -245,6 +286,17 @@ def raw_table(source_key: str, source: Source) -> str:
     if isinstance(source, (PdfSource, BwbSource)) and source.raw_table is not None:
         return source.raw_table
     return source_key
+
+
+def row_filter(source: Source) -> str | None:
+    """The rule that narrows or projects a source at load, as the load manifest records it."""
+    if isinstance(source, CbsOdataSource):
+        return source.filter
+    if isinstance(source, EpOnlineSource) and source.bag_prefixes:
+        return f"a BAG object ID starts with one of {', '.join(source.bag_prefixes)}"
+    if isinstance(source, ZipCsvDownloadSource) and source.fields:
+        return f"columns: {', '.join(source.fields)}"
+    return None
 
 
 def pdf_pages(data: bytes) -> list[str]:
@@ -411,6 +463,26 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
                 {"title": title, "publisher": publisher, "source_version": version, "source_url": url}
             ).encode()
             return Download(data=data, data_extension="csv", metadata=metadata, data_url=url)
+        case ZipCsvDownloadSource(url=url, title=title, publisher=publisher, license=license):
+            data = fetcher.get(url)
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                csv_entries = [name for name in archive.namelist() if name.lower().endswith(".csv")]
+                if not csv_entries:
+                    raise ValueError(f"{url}: ZIP contains no CSV file")
+                info = archive.getinfo(csv_entries[0])
+            version = date(*info.date_time[:3]).isoformat()
+            metadata = json.dumps(
+                {
+                    "title": title,
+                    "publisher": publisher,
+                    "source_version": version,
+                    "source_url": url,
+                    "license": license,
+                    "csv_entry": info.filename,
+                    "fields": list(source.fields),
+                }
+            ).encode()
+            return Download(data=data, data_extension="zip", metadata=metadata, data_url=url)
         case EpOnlineSource(url=url, title=title, publisher=publisher):
             if api_key is None:
                 raise ValueError(f"{url}: this source needs an EP-Online API key, read from settings")
@@ -427,6 +499,7 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
                     "source_url": url,
                     "license": "EP-Online gebruiksvoorwaarden",
                     "bestandsnaam": info.get("bestandsnaam"),
+                    "filter": row_filter(source),
                 }
             ).encode()
             # The envelope's tokenized downloadUrl grants access and is never archived or recorded.
@@ -479,6 +552,12 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
 
 
 def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
+    """Read title, publisher, description, license and version from a source's metadata, with the row filter its
+    configuration declares."""
+    return replace(_parse_metadata(source, metadata), row_filter=row_filter(source))
+
+
+def _parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
     """Read title, publisher, description, license and version from a source's metadata."""
     if isinstance(source, BwbSource):
         latest, states = parse_manifest(metadata)
@@ -527,7 +606,7 @@ def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
                 publisher=doc["publisher"],
                 description=None,
                 license=None,
-                source_version=date.fromisoformat(doc["source_version"]),
+                source_version=date.fromisoformat(str(doc["source_version"])[:10]),
                 source_url=doc["source_url"],
             )
         case CsvDownloadSource():
@@ -536,6 +615,15 @@ def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
                 publisher=doc["publisher"],
                 description=None,
                 license=None,
+                source_version=date.fromisoformat(doc["source_version"]),
+                source_url=doc["source_url"],
+            )
+        case ZipCsvDownloadSource():
+            return SourceMetadata(
+                title=doc["title"],
+                publisher=doc["publisher"],
+                description=None,
+                license=_blank_to_none(doc.get("license")),
                 source_version=date.fromisoformat(doc["source_version"]),
                 source_url=doc["source_url"],
             )
@@ -573,14 +661,15 @@ class RawRow:
     geometry: dict[str, object] | None
 
 
-def parse_rows(source: Source, data: bytes) -> list[RawRow]:
+def iter_rows(source: Source, data: bytes) -> Iterator[RawRow]:
     """Split a source's data into rows: properties as the record, and the geometry when the format has one. A PDF
     gives one row per page, with its page number and text, and its marked lines when it declares
-    `strikethrough: marked`; a regulation's state gives one row per article."""
+    `strikethrough: marked`; a regulation's state gives one row per article. Rows are yielded one at a time, so a
+    large file is inserted without holding all of them in memory."""
     if isinstance(source, BwbSource):
         document = parse_state(data)
-        return [
-            RawRow(
+        for article in document.articles:
+            yield RawRow(
                 record={
                     "article": article.label,
                     "number": article.number,
@@ -596,17 +685,17 @@ def parse_rows(source: Source, data: bytes) -> list[RawRow]:
                 },
                 geometry=None,
             )
-            for article in document.articles
-        ]
+        return
     if source.format == "pdf":
         texts = pdf_pages(data)
         if isinstance(source, PdfSource) and source.strikethrough == "marked":
             marked = pdf_marked_lines(data)
-            return [
-                RawRow(record={"page": n, "text": text, "lines": lines}, geometry=None)
-                for n, (text, lines) in enumerate(zip(texts, marked, strict=True), 1)
-            ]
-        return [RawRow(record={"page": n, "text": text}, geometry=None) for n, text in enumerate(texts, 1)]
+            for n, (text, lines) in enumerate(zip(texts, marked, strict=True), 1):
+                yield RawRow(record={"page": n, "text": text, "lines": lines}, geometry=None)
+            return
+        for n, text in enumerate(texts, 1):
+            yield RawRow(record={"page": n, "text": text}, geometry=None)
+        return
     if isinstance(source, EpOnlineSource):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             csv_name = next(name for name in archive.namelist() if name.lower().endswith(".csv"))
@@ -615,9 +704,28 @@ def parse_rows(source: Source, data: bytes) -> list[RawRow]:
                 header = next((line for line in lines if line and line[0].strip() == "Registratiedatum"), None)
                 if header is None:
                     raise ValueError(f"{csv_name}: no Registratiedatum header row")
-                return [RawRow(record=dict(zip(header, line, strict=False)), geometry=None) for line in lines]
+                for line in lines:
+                    record = dict(zip(header, line, strict=False))
+                    object_ids = (
+                        record.get("BAGVerblijfsobjectID") or "",
+                        record.get("BAGLigplaatsID") or "",
+                        record.get("BAGStandplaatsID") or "",
+                    )
+                    if source.bag_prefixes and not any(
+                        object_id.startswith(source.bag_prefixes) for object_id in object_ids
+                    ):
+                        continue
+                    yield RawRow(record=record, geometry=None)
+        return
+    if isinstance(source, ZipCsvDownloadSource):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            csv_name = next(name for name in archive.namelist() if name.lower().endswith(".csv"))
+            with archive.open(csv_name) as raw:
+                for row in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8")):
+                    record = {key: row.get(key, "") for key in source.fields} if source.fields else dict(row)
+                    yield RawRow(record=record, geometry=None)
+        return
     if isinstance(source, CsvDownloadSource):
-        rows: list[RawRow] = []
         for row in csv.DictReader(io.StringIO(data.decode("utf-8"))):
             geometry = None
             if source.latitude_field is not None and source.longitude_field is not None:
@@ -625,14 +733,23 @@ def parse_rows(source: Source, data: bytes) -> list[RawRow]:
                 longitude = row.get(source.longitude_field)
                 if latitude and longitude:
                     geometry = {"type": "Point", "coordinates": [float(longitude), float(latitude)]}
-            rows.append(RawRow(record=dict(row), geometry=geometry))
-        return rows
+            yield RawRow(record=dict(row), geometry=geometry)
+        return
     doc = json.loads(data)
     if isinstance(source, HalJsonApiSource):
-        return [
-            RawRow(record={key: value for key, value in row.items() if key != "_links"}, geometry=row.get("geometrie"))
-            for row in doc
-        ]
+        for row in doc:
+            yield RawRow(
+                record={key: value for key, value in row.items() if key != "_links"}, geometry=row.get("geometrie")
+            )
+        return
     if source.format == "geojson":
-        return [RawRow(record=f["properties"], geometry=f["geometry"]) for f in doc["features"]]
-    return [RawRow(record=row, geometry=None) for row in doc]
+        for feature in doc["features"]:
+            yield RawRow(record=feature["properties"], geometry=feature["geometry"])
+        return
+    for row in doc:
+        yield RawRow(record=row, geometry=None)
+
+
+def parse_rows(source: Source, data: bytes) -> list[RawRow]:
+    """A source's rows as a list; `iter_rows` streams the same rows."""
+    return list(iter_rows(source, data))

@@ -29,15 +29,20 @@ inside_airbnb_listings:
   latitude_field: latitude
   longitude_field: longitude
 
-# RVO's EP-Online register: the monthly file with every currently valid energy label in the Netherlands, filtered to
-# Amsterdam in dbt. The API key is a secret; it lives in this project's .env as EP_ONLINE_API_KEY and is never
-# recorded in the manifest or the archive.
+# RVO's EP-Online register: the monthly file with every currently valid energy label in the Netherlands, kept to
+# Amsterdam's BAG object codes at load and archived whole. The file is the whole current register, so each load
+# replaces the previous month's rows in raw_ams_data; the archive keeps every file. The API key is a secret; it lives
+# in this project's .env as EP_ONLINE_API_KEY and is never recorded in the manifest or the archive.
 ep_online_energielabels:
   kind: ep_online
   url: https://public.ep-online.nl/api/v5/Mutatiebestand/DownloadInfo?fileType=csv&xmlVersion=4
   title: EP-Online energielabels
   publisher: RVO
   format: zip
+  bag_prefixes:
+    - "0363"
+    - "0457"
+  retention: latest
 
 # CBS StatLine's key figures for every municipality, wijk and buurt in the Netherlands, filtered to Amsterdam. CBS
 # gives each annual edition its own table identifier, so a new edition is a new table and version together; 2025
@@ -53,15 +58,4 @@ cbs_kerncijfers:
   filter: >-
     startswith(WijkenEnBuurten,'GM0363') or startswith(WijkenEnBuurten,'WK0363')
     or startswith(WijkenEnBuurten,'BU0363')
-  format: json
-
-cbs_region_names:
-  kind: cbs_odata
-  service: https://opendata.cbs.nl
-  table: 86165NED
-  entity_set: WijkenEnBuurten
-  title: "Kerncijfers wijken en buurten 2025: region names"
-  publisher: Centraal Bureau voor de Statistiek
-  version: 2025-01-01
-  filter: Municipality eq 'GM0363'
   format: json

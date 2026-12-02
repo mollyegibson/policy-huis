@@ -9,7 +9,16 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from policyhuis_ingest.archive import Archive, sha256
-from policyhuis_ingest.source_types import Fetcher, Source, download, parse_metadata, parse_rows, raw_table
+from policyhuis_ingest.source_types import (
+    EpOnlineSource,
+    Fetcher,
+    Source,
+    ZipCsvDownloadSource,
+    download,
+    iter_rows,
+    parse_metadata,
+    raw_table,
+)
 
 
 @dataclass(frozen=True)
@@ -18,6 +27,15 @@ class LoadResult:
     load_id: uuid.UUID | None
     row_count: int
     skipped: bool
+
+
+BATCH_SIZE = 10_000
+"""Rows sent per insert statement, so a large load holds one batch rather than every row in memory."""
+
+
+def _replaces_previous_load(source: Source) -> bool:
+    """Whether a load keeps only its own rows: a full register snapshot supersedes the source's earlier loads."""
+    return isinstance(source, (EpOnlineSource, ZipCsvDownloadSource)) and source.retention == "latest"
 
 
 def loader_version(directory: Path) -> str:
@@ -44,9 +62,11 @@ def ingest(
     """Download a source, archive it, then load the archived bytes into `raw_schema` in one transaction.
 
     The schema holds a `load_manifest` table and one table per source key, or the shared table a source names (see
-    `raw_table`), with the columns `load_id`, `row_number`, `record` (jsonb) and `geom` (PostGIS geometry). A
-    download whose data hash matches an earlier load of the same source is not loaded again. `api_key` is a source's
-    secret, from settings, for the kinds that authenticate.
+    `raw_table`), with the columns `load_id`, `row_number`, `record` (jsonb) and `geom` (PostGIS geometry). Rows are
+    streamed from the source and inserted in batches. A download whose data hash matches an earlier load of the same
+    source is not loaded again. A source with `retention: latest` replaces the rows of its earlier loads, in the same
+    transaction, and needs a raw table of its own. `api_key` is a source's secret, from settings, for the kinds that
+    authenticate.
     """
     manifest = sql.Identifier(raw_schema, "load_manifest")
     downloaded = download(source, fetcher, api_key)
@@ -58,6 +78,9 @@ def ingest(
     if already:
         return LoadResult(source_key=source_key, load_id=None, row_count=0, skipped=True)
 
+    table_name = raw_table(source_key, source)
+    if _replaces_previous_load(source) and table_name != source_key:
+        raise ValueError(f"{source_key}: retention latest needs a raw table of its own, not the shared {table_name}")
     meta = parse_metadata(source, downloaded.metadata)
     prefix = f"{raw_schema}/{source_key}/{meta.source_version.isoformat()}/{data_hash}"
     archive_key = f"{prefix}.{downloaded.data_extension}"
@@ -65,21 +88,23 @@ def ingest(
     archive.put(archive_key, downloaded.data)
     archive.put(metadata_key, downloaded.metadata)
 
-    rows = parse_rows(source, downloaded.data)
+    rows = iter_rows(source, downloaded.data)
     load_id = uuid.uuid4()
     insert_row = sql.SQL(
         "INSERT INTO {} (load_id, row_number, record, geom) VALUES "
         "(%s, %s, %s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))"
-    ).format(sql.Identifier(raw_schema, raw_table(source_key, source)))
+    ).format(sql.Identifier(raw_schema, table_name))
     with conn.transaction():
+        if _replaces_previous_load(source):
+            conn.execute(sql.SQL("TRUNCATE {}").format(sql.Identifier(raw_schema, table_name)))
         conn.execute(
             sql.SQL(
                 """
             INSERT INTO {} (
                 load_id, source_key, source_url, data_url, source_version, archive_key, archive_sha256,
                 metadata_archive_key, license, source_title, publisher, publisher_description,
-                row_count, loader_version
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                row_filter, row_count, loader_version
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             ).format(manifest),
             (
@@ -95,21 +120,32 @@ def ingest(
                 meta.title,
                 meta.publisher,
                 meta.description,
-                len(rows),
+                meta.row_filter,
+                0,
                 version,
             ),
         )
+        count = 0
+        batch: list[tuple[uuid.UUID, int, Jsonb, str | None]] = []
         with conn.cursor() as cur:
-            cur.executemany(
-                insert_row,
-                [
+            for count, row in enumerate(rows, start=1):
+                batch.append(
                     (
                         load_id,
-                        i,
+                        count,
                         Jsonb(row.record),
                         json.dumps(row.geometry) if row.geometry is not None else None,
                     )
-                    for i, row in enumerate(rows, start=1)
-                ],
-            )
-    return LoadResult(source_key=source_key, load_id=load_id, row_count=len(rows), skipped=False)
+                )
+                if len(batch) >= BATCH_SIZE:
+                    cur.executemany(insert_row, batch)
+                    batch.clear()
+            if batch:
+                cur.executemany(insert_row, batch)
+        if count == 0 and _replaces_previous_load(source):
+            raise ValueError(f"{source_key}: the load kept no rows, so the previous load is left in place")
+        conn.execute(
+            sql.SQL("UPDATE {} SET row_count = %s WHERE load_id = %s").format(manifest),
+            (count, load_id),
+        )
+    return LoadResult(source_key=source_key, load_id=load_id, row_count=count, skipped=False)
