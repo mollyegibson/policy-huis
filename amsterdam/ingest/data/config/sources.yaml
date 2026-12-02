@@ -59,3 +59,43 @@ cbs_kerncijfers:
     startswith(WijkenEnBuurten,'GM0363') or startswith(WijkenEnBuurten,'WK0363')
     or startswith(WijkenEnBuurten,'BU0363')
   format: json
+
+# The BAG verblijfsobjecten for Amsterdam, from the city's bulk export. The full export is archived, but only the
+# columns needed to join a BAG object to its neighborhood are loaded: the full row would not fit the 1 GB project cap.
+# The projection is declared here and recorded in the load manifest.
+bag_verblijfsobjecten:
+  kind: zip_csv_download
+  url: https://api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip
+  title: BAG verblijfsobjecten
+  publisher: Gemeente Amsterdam
+  format: zip
+  license: CC0 1.0
+  fields:
+    - Identificatie
+    - Volgnummer
+    - Ligtinbuurtid
+    - Statusomschrijving
+    - Heefthoofdadresid
+  retention: latest
+
+# Amsterdam's official neighborhoods (buurten), from the Gebieden API. Used to give BAG buurt ids a human-readable
+# name and CBS code for energy-label questions at neighborhood level.
+gebieden_buurten:
+  kind: hal_json_api
+  url: https://api.data.amsterdam.nl/v1/gebieden/buurten/
+  title: Amsterdam buurten
+  publisher: Gemeente Amsterdam
+  format: json
+  version_field: registratiedatum
+  page_size: 1000
+
+cbs_region_names:
+  kind: cbs_odata
+  service: https://opendata.cbs.nl
+  table: 86165NED
+  entity_set: WijkenEnBuurten
+  title: "Kerncijfers wijken en buurten 2025: region names"
+  publisher: Centraal Bureau voor de Statistiek
+  version: 2025-01-01
+  filter: Municipality eq 'GM0363'
+  format: json

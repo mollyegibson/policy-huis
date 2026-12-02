@@ -149,7 +149,13 @@ export const AmsDataHandlers = (toolkit: AmsDataToolkit) =>
             const data = yield* loadedDataset(datasets, "ep_online_energielabels")
             yield* check("labelClass", params.labelClass, repo.labelClasses())
             yield* check("buildYearBand", params.buildYearBand, repo.buildYearBands())
-            const groups = yield* repo.energyLabelsSummary(params.groupBy, params.labelClass, params.buildYearBand)
+            yield* check("buurt", params.buurt, repo.buurten())
+            const groups = yield* repo.energyLabelsSummary(
+              params.groupBy,
+              params.labelClass,
+              params.buildYearBand,
+              params.buurt
+            )
             return {
               groups,
               dataAsOf: data.sourceVersion,

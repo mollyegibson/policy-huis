@@ -134,3 +134,28 @@ models:
       - name: source_version
         data_tests:
           - not_null
+
+  - name: bag_verblijfsobjecten
+    columns:
+      - name: bag_verblijfsobject_id
+        data_tests:
+          - not_null
+      - name: source_version
+        data_tests:
+          - not_null
+
+  - name: buurten
+    columns:
+      - name: buurt_id
+        data_tests:
+          - not_null
+          - unique
+      - name: code
+        data_tests:
+          - not_null
+      - name: name
+        data_tests:
+          - not_null
+      - name: source_version
+        data_tests:
+          - not_null

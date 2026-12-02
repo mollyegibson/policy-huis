@@ -252,6 +252,23 @@ layer(TestServer.layer, { timeout: 120_000 })("ams-data server", (it) => {
     })
   )
 
+  it.effect("filters energy labels by buurt name or code", () =>
+    Effect.gen(function* () {
+      const byName = yield* structured("energy_labels_summary", { groupBy: "label_class", buurt: "Centrum-West" })
+      expect(byName["groups"]).toEqual([{ key: "A", labels: 2 }])
+      const byCode = yield* structured("energy_labels_summary", { groupBy: "label_class", buurt: "A01" })
+      expect(byCode["groups"]).toEqual([{ key: "A", labels: 2 }])
+    })
+  )
+
+  it.effect("returns an unknown buurt as an error result", () =>
+    Effect.gen(function* () {
+      const result = yield* call("energy_labels_summary", { groupBy: "label_class", buurt: "Noord" })
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain("UnknownValue")
+    })
+  )
+
   it.effect("returns an unknown label class as an error result listing the classes loaded", () =>
     Effect.gen(function* () {
       const result = yield* call("energy_labels_summary", { groupBy: "label_class", labelClass: "Q" })
@@ -497,6 +514,7 @@ const unreachableRepo = Layer.succeed(HousingRepo, {
   plannedSummary: () => Effect.fail(refused),
   labelClasses: () => Effect.fail(refused),
   buildYearBands: () => Effect.fail(refused),
+  buurten: () => Effect.fail(refused),
   energyLabelsSummary: () => Effect.fail(refused),
   energyLabelAtAddress: () => Effect.fail(refused),
   rentalRoomTypes: () => Effect.fail(refused),
