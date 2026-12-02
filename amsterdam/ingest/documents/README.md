@@ -8,7 +8,7 @@ translates them to English and embeds their search entries. Loading comes from t
 
 | Path | Contents |
 |---|---|
-| `config/sources.yaml` | How to fetch each document: PDFs, loaded into `raw_ams_docs.document_pages` one row per page |
+| `config/sources.yaml` | How to fetch each document: national law from the Basiswetten Bestand, one row per article in `raw_ams_docs.bwb_articles`, and PDFs, one row per page in `raw_ams_docs.document_pages` |
 | `config/corpus.yaml` | Corpus membership: each document's type, a description of what it covers, and the rule that splits it |
 | `config/search.yaml` | How search entries are built and passages translated: the embedding API, model and host, and the translation model |
 | `migrations/` | Alembic migrations (raw SQL) for `raw_ams_docs`, `ams_docs` and the `ams_docs_reader` role |
@@ -34,6 +34,17 @@ uv run ams-docs-ingest passages                        # split, translate and em
 
 A document whose file is unchanged since its last load is skipped; `passages` replaces each document's passages and
 search entries, and needs `OPENROUTER_API_KEY` and `translation_model` in `config/search.yaml`.
+
+## Law
+
+A `bwb` source is one state of one Dutch national regulation, from the Basiswetten Bestand. The loader reads the
+regulation's manifest, takes the state `expression` names (`latest` for the one in force now, or a dated label such as
+`2024-07-01_0`), and refuses the state unless its bytes hash to the SHA-512 the manifest published. A state is
+immutable, so its hash identifies what was loaded and an unchanged state is skipped.
+
+The Bestand holds national law only, so Amsterdam's own ordinance is not in it. A corpus that needs what a
+regulation said at an earlier date adds a source key naming that state, rather than reloading the regulation's
+current one.
 
 ## Translation
 

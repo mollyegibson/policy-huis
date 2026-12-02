@@ -17,6 +17,20 @@ from pdfplumber.utils import cluster_objects
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from pypdf import PdfReader
 
+from policyhuis_ingest.bwb import (
+    LICENSE as BWB_LICENSE,
+)
+from policyhuis_ingest.bwb import (
+    BwbSource,
+    manifest_url,
+    parse_manifest,
+    parse_state,
+    select_state,
+    state_url,
+    verify_state,
+    work_url,
+)
+
 
 class SocrataSource(BaseModel):
     """A dataset on a Socrata open data portal, such as DataSF."""
@@ -170,6 +184,7 @@ type Source = (
     | CsvDownloadSource
     | EpOnlineSource
     | CbsOdataSource
+    | BwbSource
 )
 
 
@@ -182,7 +197,8 @@ class _SourcesFile(BaseModel):
         | HalJsonApiSource
         | CsvDownloadSource
         | EpOnlineSource
-        | CbsOdataSource,
+        | CbsOdataSource
+        | BwbSource,
     ]
 
 
@@ -225,8 +241,10 @@ def _blank_to_none(value: object) -> str | None:
 
 
 def raw_table(source_key: str, source: Source) -> str:
-    """The raw table a source loads into: its own key, unless a PDF source names a shared table."""
-    return source.raw_table if isinstance(source, PdfSource) and source.raw_table is not None else source_key
+    """The raw table a source loads into: its own key, unless a source names a table several documents share."""
+    if isinstance(source, (PdfSource, BwbSource)) and source.raw_table is not None:
+        return source.raw_table
+    return source_key
 
 
 def pdf_pages(data: bytes) -> list[str]:
@@ -450,10 +468,29 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
             return Download(
                 data=json.dumps(records).encode(), data_extension="json", metadata=metadata, data_url=data_url
             )
+        case BwbSource(bwb_id=bwb_id, expression=expression):
+            metadata = fetcher.get(manifest_url(bwb_id))
+            latest, states = parse_manifest(metadata)
+            state = select_state(states, latest, expression)
+            data_url = state_url(bwb_id, state)
+            data = fetcher.get(data_url)
+            verify_state(state, data)
+            return Download(data=data, data_extension="xml", metadata=metadata, data_url=data_url)
 
 
 def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
     """Read title, publisher, description, license and version from a source's metadata."""
+    if isinstance(source, BwbSource):
+        latest, states = parse_manifest(metadata)
+        state = select_state(states, latest, source.expression)
+        return SourceMetadata(
+            title=source.title,
+            publisher=source.publisher,
+            description=None,
+            license=BWB_LICENSE,
+            source_version=state.in_force_from,
+            source_url=work_url(source.bwb_id),
+        )
     doc = json.loads(metadata)
     match source:
         case SocrataSource(domain=domain, dataset_id=dataset_id):
@@ -539,7 +576,24 @@ class RawRow:
 def parse_rows(source: Source, data: bytes) -> list[RawRow]:
     """Split a source's data into rows: properties as the record, and the geometry when the format has one. A PDF
     gives one row per page, with its page number and text, and its marked lines when it declares
-    `strikethrough: marked`."""
+    `strikethrough: marked`; a regulation's state gives one row per article."""
+    if isinstance(source, BwbSource):
+        document = parse_state(data)
+        return [
+            RawRow(
+                record={
+                    "article": article.label,
+                    "number": article.number,
+                    "path": article.path,
+                    "heading": article.heading,
+                    "in_force": article.in_force.isoformat() if article.in_force is not None else None,
+                    "lids": [{"number": lid.number, "text": lid.text} for lid in article.lids],
+                    "text": article.text,
+                },
+                geometry=None,
+            )
+            for article in document.articles
+        ]
     if source.format == "pdf":
         texts = pdf_pages(data)
         if isinstance(source, PdfSource) and source.strikethrough == "marked":
