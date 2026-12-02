@@ -25,13 +25,19 @@ def state_xml(in_force: str, provision: str) -> bytes:
   </bwb-wijzigingen>
   <wetgeving soort="wet">
     <intitule>Wet van een datum, houdende regels over wonen (Voorbeeldwet)</intitule>
-    <artikel label="Artikel 1" bwb-ng-variabel-deel="/Hoofdstuk1/Artikel1" inwerking="{in_force}">
-      <kop><label>Artikel</label><nr status="officieel">1</nr></kop>
-      <lid><lidnr status="officieel">1</lidnr><al>{provision}</al></lid>
-      <lid><lidnr status="officieel">2</lidnr><al>In deze wet wordt verstaan onder:</al>
-        <lijst level="single"><li><al>huurder</al></li></lijst>
-      </lid>
-    </artikel>
+    <hoofdstuk label="Hoofdstuk 1">
+      <kop><label>Hoofdstuk</label><nr status="officieel">1</nr><titel>Algemene bepalingen</titel></kop>
+      <paragraaf label="§ 1">
+        <kop><label>§</label><nr status="officieel">1</nr><titel>Begripsbepalingen</titel></kop>
+        <artikel label="Artikel 1" bwb-ng-variabel-deel="/Hoofdstuk1/Paragraaf1/Artikel1" inwerking="{in_force}">
+          <kop><label>Artikel</label><nr status="officieel">1</nr></kop>
+          <lid><lidnr status="officieel">1</lidnr><al>{provision}</al></lid>
+          <lid><lidnr status="officieel">2</lidnr><al>In deze wet wordt verstaan onder:</al>
+            <lijst level="single"><li><al>huurder</al></li></lijst>
+          </lid>
+        </artikel>
+      </paragraaf>
+    </hoofdstuk>
     <artikel label="Artikel 2" bwb-ng-variabel-deel="/Hoofdstuk1/Artikel2" status="vervallen" />
   </wetgeving>
 </toestand>""".encode()
@@ -151,9 +157,13 @@ def test_rows_are_the_state_s_articles_with_their_lids_and_paths() -> None:
     assert [row.record["article"] for row in rows] == ["Artikel 1"]
     article = rows[0].record
     assert article["number"] == "1"
-    assert article["path"] == "/Hoofdstuk1/Artikel1"
+    assert article["path"] == "/Hoofdstuk1/Paragraaf1/Artikel1"
     assert article["heading"] == "Artikel 1"
     assert article["in_force"] == "2026-01-01"
+    assert article["ancestors"] == [
+        {"label": "Hoofdstuk", "number": "1", "title": "Algemene bepalingen"},
+        {"label": "§", "number": "1", "title": "Begripsbepalingen"},
+    ]
     assert article["lids"] == [
         {"number": "1", "text": "De huurder en de verhuurder tekenen een huurcontract."},
         {"number": "2", "text": "In deze wet wordt verstaan onder:\nhuurder"},

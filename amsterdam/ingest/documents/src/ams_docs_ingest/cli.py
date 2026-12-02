@@ -69,7 +69,7 @@ def main() -> None:
         with psycopg.connect(database_url, autocommit=True) as conn:
             for key in keys:
                 result = ingest(key, sources[key], fetcher, archive, conn, RAW_SCHEMA, version)
-                status = "unchanged, skipped" if result.skipped else f"{result.row_count} pages, load {result.load_id}"
+                status = "unchanged, skipped" if result.skipped else f"{result.row_count} rows, load {result.load_id}"
                 print(f"{key}: {status}")
         return
 

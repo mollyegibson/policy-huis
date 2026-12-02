@@ -13,8 +13,8 @@ translates them to English and embeds their search entries. Loading comes from t
 | `config/search.yaml` | How search entries are built and passages translated: the embedding API, model and host, and the translation model |
 | `migrations/` | Alembic migrations (raw SQL) for `raw_ams_docs`, `ams_docs` and the `ams_docs_reader` role |
 | `src/ams_docs_ingest/passages/` | Splitting a document into passages, translation, each passage's summary, its search entries, embedding, and writing a document with its passages and entries in one transaction |
-| `src/ams_docs_ingest/housing_ordinance.py`, `woningbouwplan.py`, `council_document.py` | The rules for each document's layout |
-| `src/ams_docs_ingest/corpus.py`, `cli.py` | Building passages from loaded pages, and the `ams-docs-ingest` command |
+| `src/ams_docs_ingest/housing_ordinance.py`, `woningbouwplan.py`, `council_document.py`, `law.py` | The rules for each document's layout |
+| `src/ams_docs_ingest/corpus.py`, `cli.py` | Building passages from a document's raw rows, and the `ams-docs-ingest` command |
 
 ## Setup
 
@@ -45,6 +45,11 @@ immutable, so its hash identifies what was loaded and an unchanged state is skip
 The Bestand holds national law only, so Amsterdam's own ordinance is not in it. A corpus that needs what a
 regulation said at an earlier date adds a source key naming that state, rather than reloading the regulation's
 current one.
+
+The `law` splitter makes one passage per article, cited as the regulation numbers it: `7:248` for article 248 of book
+7 of the Civil Code, and the plain number elsewhere. The article's book, title, chapter and paragraph are its context,
+because its own heading only repeats its number. Every declared regulation is in `config/corpus.yaml`; widening the
+corpus is a change to that file and to `config/sources.yaml`, not to the loader.
 
 ## Translation
 

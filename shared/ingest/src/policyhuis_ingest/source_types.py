@@ -587,6 +587,10 @@ def parse_rows(source: Source, data: bytes) -> list[RawRow]:
                     "path": article.path,
                     "heading": article.heading,
                     "in_force": article.in_force.isoformat() if article.in_force is not None else None,
+                    "ancestors": [
+                        {"label": division.label, "number": division.number, "title": division.title}
+                        for division in article.ancestors
+                    ],
                     "lids": [{"number": lid.number, "text": lid.text} for lid in article.lids],
                     "text": article.text,
                 },

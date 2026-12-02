@@ -73,14 +73,24 @@ class Lid:
 
 
 @dataclass(frozen=True)
+class Division:
+    """One named division above an article, such as a chapter, a title or a book."""
+
+    label: str
+    number: str
+    title: str
+
+
+@dataclass(frozen=True)
 class Article:
-    """One article of a state: its label, the path that locates it, and its text."""
+    """One article of a state: its label and number, the divisions it sits in, and its text."""
 
     label: str
     number: str
     path: str | None
     heading: str
     in_force: date | None
+    ancestors: list[Division]
     lids: list[Lid]
     text: str
 
@@ -202,10 +212,10 @@ def _blocks(element: ET.Element) -> list[str]:
     return parts
 
 
-def _article(element: ET.Element) -> Article:
+def _article(element: ET.Element, ancestors: list[Division]) -> Article:
     label = element.get("label") or ""
     number = element.findtext("kop/nr") or label.removeprefix("Artikel ").strip()
-    heading = " ".join(part for part in (label.strip(), (element.findtext("opschrift") or "").strip()) if part)
+    heading = " ".join(part for part in (label.strip(), (element.findtext("kop/titel") or "").strip()) if part)
     in_force = element.get("inwerking")
     lids = [
         Lid(number=(lid.findtext("lidnr") or "").strip(), text="\n".join(_blocks(lid)))
@@ -217,9 +227,37 @@ def _article(element: ET.Element) -> Article:
         path=element.get("bwb-ng-variabel-deel"),
         heading=heading or f"Artikel {number.strip()}",
         in_force=date.fromisoformat(in_force) if in_force else None,
+        ancestors=ancestors,
         lids=lids,
         text="\n".join(_blocks(element)),
     )
+
+
+_DIVISIONS = frozenset({"boek", "deel", "titeldeel", "titel", "afdeling", "hoofdstuk", "paragraaf"})
+
+
+def _ancestors(element: ET.Element, parents: dict[ET.Element, ET.Element]) -> list[Division]:
+    """The named divisions an article sits in, outermost first.
+
+    Each division's name is its heading's label, number and title; a division without a heading is not named, so an
+    article's context never holds an empty step.
+    """
+    found: list[Division] = []
+    node = element
+    while node in parents:
+        parent = parents[node]
+        if parent.tag in _DIVISIONS:
+            kop = parent.find("kop")
+            if kop is not None:
+                found.append(
+                    Division(
+                        label=(kop.findtext("label") or "").strip(),
+                        number=(kop.findtext("nr") or "").strip(),
+                        title=" ".join((kop.findtext("titel") or "").split()),
+                    )
+                )
+        node = parent
+    return list(reversed(found))
 
 
 def parse_state(data: bytes) -> StateDocument:
@@ -236,7 +274,12 @@ def parse_state(data: bytes) -> StateDocument:
     legislation = root.find("wetgeving")
     if legislation is None:
         raise ValueError(f"{bwb_id} {in_force}: the state holds no <wetgeving>")
-    articles = [_article(element) for element in legislation.iter("artikel") if element.get("status") != "vervallen"]
+    parents = {child: parent for parent in legislation.iter() for child in parent}
+    articles = [
+        _article(element, _ancestors(element, parents))
+        for element in legislation.iter("artikel")
+        if element.get("status") != "vervallen"
+    ]
     if not articles:
         raise ValueError(f"{bwb_id} {in_force}: the state holds no articles")
     return StateDocument(

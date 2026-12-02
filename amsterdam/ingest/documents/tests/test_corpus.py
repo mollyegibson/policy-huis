@@ -5,14 +5,15 @@ from pathlib import Path
 import psycopg
 import pytest
 from policyhuis_ingest.archive import LocalArchive
+from policyhuis_ingest.bwb import BwbSource
 from policyhuis_ingest.load import ingest
-from policyhuis_ingest.source_types import PdfSource, load_sources
+from policyhuis_ingest.source_types import PdfSource, load_sources, raw_table
 from policyhuis_ingest.testing import FakeFetcher, pdf
 from pydantic import ValidationError
 
-from ams_docs_ingest.corpus import CorpusEntry, build_passages, load_corpus, load_search_config
+from ams_docs_ingest.corpus import SPLITTERS, CorpusEntry, build_passages, load_corpus, load_search_config
 from ams_docs_ingest.settings import CORPUS_FILE, CORPUS_SCHEMA, RAW_SCHEMA, SEARCH_FILE, SOURCES_FILE
-from tests.fixtures import ORDINANCE_PAGES
+from tests.fixtures import BWB_ID, ORDINANCE_PAGES, law_responses
 
 
 class FakeTranslator:
@@ -68,8 +69,96 @@ def load_ordinance(
     )
 
 
+def law_source() -> BwbSource:
+    return BwbSource(
+        kind="bwb",
+        bwb_id=BWB_ID,
+        title="Voorbeeldwet",
+        publisher="Ministerie van Volkshuisvesting",
+        format="xml",
+        raw_table="bwb_articles",
+    )
+
+
+def load_law(
+    url: str, archive: Path, translator: FakeTranslator | None = None, embedder: FakeEmbedder | None = None
+) -> int:
+    source = law_source()
+    with psycopg.connect(url, autocommit=True) as conn:
+        ingest("voorbeeldwet", source, FakeFetcher(law_responses()), LocalArchive(archive), conn, RAW_SCHEMA, "v1")
+    entry = CorpusEntry(document_type="law", description="A national housing act.", splitter="law")
+    return build_passages(
+        url,
+        RAW_SCHEMA,
+        CORPUS_SCHEMA,
+        "voorbeeldwet",
+        entry,
+        embedder or FakeEmbedder(),
+        translator or FakeTranslator(),
+        load_search_config(SEARCH_FILE).subtree_chars,
+    )
+
+
+def test_a_regulation_s_articles_become_passages_with_the_state_s_version(migrated_url: str, tmp_path: Path) -> None:
+    count = load_law(migrated_url, tmp_path)
+    with psycopg.connect(migrated_url) as conn:
+        document = conn.execute(
+            "SELECT document_type, version_date::text, publisher, language FROM ams_docs.documents"
+        ).fetchone()
+        passages = conn.execute(
+            "SELECT provision, heading, context, text_nl FROM ams_docs.passages ORDER BY ordinal"
+        ).fetchall()
+
+    assert count == 1
+    assert document == ("law", "2026-01-01", "Ministerie van Volkshuisvesting", "nl")
+    assert passages == [
+        (
+            "1",
+            "Artikel 1",
+            "Hoofdstuk 1 Algemene bepalingen > § 1 Begripsbepalingen",
+            "In deze wet wordt verstaan onder huurder: de huurder van een woonruimte.",
+        )
+    ]
+
+
+def test_building_passages_from_a_table_the_document_did_not_fill_fails_loudly(
+    migrated_url: str, tmp_path: Path
+) -> None:
+    """A PDF's pages are in `document_pages`, so a corpus entry that reads `bwb_articles` names the empty table rather
+    than writing a document with no passages."""
+    source = ordinance_source()
+    with psycopg.connect(migrated_url, autocommit=True) as conn:
+        ingest(
+            "housing_ordinance",
+            source,
+            FakeFetcher({source.url: pdf(ORDINANCE_PAGES)}),
+            LocalArchive(tmp_path),
+            conn,
+            RAW_SCHEMA,
+            "v1",
+        )
+    entry = CorpusEntry(document_type="law", description="A national housing act.", splitter="law")
+    with pytest.raises(ValueError, match="no rows in bwb_articles"):
+        build_passages(
+            migrated_url,
+            RAW_SCHEMA,
+            CORPUS_SCHEMA,
+            "housing_ordinance",
+            entry,
+            FakeEmbedder(),
+            FakeTranslator(),
+            load_search_config(SEARCH_FILE).subtree_chars,
+        )
+
+
 def test_every_document_in_the_corpus_is_a_source() -> None:
     assert set(load_corpus(CORPUS_FILE)) <= set(load_sources(SOURCES_FILE))
+
+
+def test_every_corpus_entry_reads_the_raw_table_its_source_loads_into() -> None:
+    sources = load_sources(SOURCES_FILE)
+    for key, entry in load_corpus(CORPUS_FILE).items():
+        assert SPLITTERS[entry.splitter].raw_table == raw_table(key, sources[key]), key
 
 
 def test_passages_come_from_the_loaded_pages_with_the_manifest_s_version(migrated_url: str, tmp_path: Path) -> None:

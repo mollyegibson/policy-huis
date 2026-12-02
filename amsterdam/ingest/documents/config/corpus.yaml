@@ -1,9 +1,85 @@
-# Corpus membership: each document in config/sources.yaml that the docs server answers from, its type, what it
-# covers, and the rule in ams_docs_ingest that splits it into passages.
-# document_type: law, report or reference; answers label reports as analysis, not rules.
-# description: what the document covers, in words a reader asking a question would use, worded from the document
-# itself and holding no digits, since the model repeats a tool description without a citation.
+# Corpus membership: each document's type, what it covers, and the rule that splits it into passages. Each key is a
+# document ID from config/sources.yaml.
 #
-# Add each confirmed document as a key with its entry.
+# `law` reads the articles of a national regulation from the Basiswetten Bestand. An article is cited as the
+# regulation numbers it, so the Civil Code's article 248 of book 7 is `7:248`; its divisions (book, title, chapter)
+# are the passage's context. Descriptions are worded from the documents themselves and hold no digits, because the
+# docs server hands them to the model, which would repeat a figure without a citation.
 
-{}
+# The national framework Amsterdam's ordinance implements.
+huisvestingswet_2014:
+  document_type: law
+  description: How a municipality allocates housing, through the housing permit and the ordinance that applies it.
+  splitter: law
+woningwet:
+  document_type: law
+  description: Rules on building and occupying homes, on housing associations, and on municipal supervision of landlords.
+  splitter: law
+wet_versterking_regie_volkshuisvesting:
+  document_type: law
+  description: The law giving provinces and the national government binding powers over municipal housing plans.
+  splitter: law
+
+# Rent: the tenancy itself, the points system and what a landlord may charge.
+burgerlijk_wetboek_boek_7:
+  document_type: law
+  description: The Civil Code's book on special contracts, holding the tenancy agreement, rent, service charges and the grounds for ending a tenancy.
+  splitter: law
+uitvoeringswet_huurprijzen_woonruimte:
+  document_type: law
+  description: The Act on rent prices, the rent tribunal and the rules for increasing a rent.
+  splitter: law
+besluit_huurprijzen_woonruimte:
+  document_type: law
+  description: The order with the points system that sets the maximum rent for a regulated tenancy.
+  splitter: law
+uitvoeringsregeling_huurprijzen_woonruimte:
+  document_type: law
+  description: The ministerial regulation with the detailed rules and tables for the rent price rules.
+  splitter: law
+wet_betaalbare_huur:
+  document_type: law
+  description: The Act on affordable rent, which brings more tenancies under the points system and caps rent increases.
+  splitter: law
+besluit_betaalbare_huur:
+  document_type: law
+  description: The order with the detailed rules under the Act on affordable rent.
+  splitter: law
+wet_maximering_huurprijsverhogingen:
+  document_type: law
+  description: The Act capping annual rent increases for liberalised tenancies.
+  splitter: law
+
+# What a landlord owes a tenant, and when a tenancy can end.
+wet_goed_verhuurderschap:
+  document_type: law
+  description: The Act on good landlordship, what a landlord may not do, and the municipal permit for letting a home.
+  splitter: law
+besluit_goed_verhuurderschap:
+  document_type: law
+  description: The order with the detailed rules under the Act on good landlordship.
+  splitter: law
+wet_vaste_huurcontracten:
+  document_type: law
+  description: The Act on fixed-term tenancies, when a tenancy may be for a fixed term, and when it may end.
+  splitter: law
+leegstandwet:
+  document_type: law
+  description: The Vacancy Act, letting a vacant home temporarily and the permit a municipality grants for it.
+  splitter: law
+
+# Housing allowance.
+wet_op_de_huurtoeslag:
+  document_type: law
+  description: The Act on rent allowance, who qualifies and how the allowance is calculated.
+  splitter: law
+besluit_op_de_huurtoeslag:
+  document_type: law
+  description: The order with the detailed rules for the rent allowance.
+  splitter: law
+
+# Registering a short-term let, which a municipality can require of hosts.
+besluit_registratie_toeristische_verhuur:
+  document_type: law
+  description: The order requiring a host to register a short-term let of a home and to report its registration number.
+  splitter: law

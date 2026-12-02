@@ -47,10 +47,11 @@ amsterdam/
       migrations/env.py
       migrations/script.py.mako
       migrations/versions/0001_raw_ams_docs_and_ams_docs_schemas_and_the_.py
+      migrations/versions/0002_bwb_articles_raw_table_for_national_law.py
       src/ams_docs_ingest/{__init__.py,cli.py,settings.py,corpus.py}
       src/ams_docs_ingest/passages/{outline.py,translate.py,search_entries.py,store.py,embed.py,summary.py}
-      src/ams_docs_ingest/{housing_ordinance.py,woningbouwplan.py,council_document.py}
-      tests/{conftest.py,fixtures.py,test_corpus.py,test_outline.py,test_translate.py,test_search_entries.py,test_embed.py}
+      src/ams_docs_ingest/{housing_ordinance.py,law.py,woningbouwplan.py,council_document.py}
+      tests/{conftest.py,fixtures.py,test_corpus.py,test_law.py,test_outline.py,test_translate.py,test_search_entries.py,test_embed.py}
   mcp-servers/
     data/                                 # TypeScript, reads ams_data
       .env.example
@@ -127,9 +128,12 @@ Added additively alongside Socrata/ArcGIS/PDF, each with tests using synthetic r
   rows, or a dimension for its names), a `$filter` narrowing the national table to the city, and an explicit
   `version`, since CBS gives each annual edition its own table. Reads the uncapped feed and follows
   `odata.nextLink`. Added; used by `cbs_kerncijfers` and `cbs_region_names`.
+- `kind: bwb` — one state of one Dutch national regulation from the Basiswetten Bestand: the regulation's manifest is
+  read for its states and each state's SHA-512, the state `expression` names (`latest`, or a dated label) is
+  downloaded and its hash verified before it is accepted, and its articles become the rows. Added; used by the
+  documents corpus.
 
-Still to add when their sources are taken up: a BAG kind, a CAS bulk-file kind, and `law_xml` for the documents
-corpus later.
+Still to add when their sources are taken up: a BAG kind and a CAS bulk-file kind.
 
 Existing source types and the load manifest's columns did not change. A test in `shared/ingest` fails if shared code
 names a city.
@@ -201,6 +205,14 @@ Counterpart of `san-francisco/ingest/documents/`, with a translation step and a 
 
 ### Corpus candidates
 
+The corpus has two halves. National law comes from the Basiswetten Bestand, which has no municipal law; the city's
+own ordinance is a PDF source. The national set declared now is the framework the ordinance implements and the
+housing law around it: the Huisvestingswet, the Woningwet, the Wet versterking regie volkshuisvesting, the Civil
+Code's tenancy book, the rent-price Acts, orders and regulations, the affordable-rent and good-landlordship Acts,
+the fixed-term and vacancy Acts, the rent-allowance Act and order, and the short-term-let registration order.
+Widening it to the rest of the *Wonen, onroerend goed, bouwrecht* legal area is a change to `config/sources.yaml`
+and `config/corpus.yaml`, not to the loader.
+
 | Document | Publisher | Type | Notes |
 |---|---|---|---|
 | Huisvestingsverordening Amsterdam 2024 | Gemeente Amsterdam | law | Amsterdam's housing ordinance; the first rule-plus-data pair's legal text |
@@ -213,7 +225,10 @@ Corpus membership, each document's type, description and splitter live in `confi
 
 ### Schema
 
-`raw_ams_docs`, `ams_docs`, `ams_docs_reader`; same `load_manifest` and `document_pages`. `ams_docs.documents` gains language fields; `ams_docs.passages` gains `text_nl`, `text_en` and `translation_model`; `search_entries` keeps its shape and stores the embedding model and host.
+`raw_ams_docs`, `ams_docs`, `ams_docs_reader`; same `load_manifest` and `document_pages`, plus `bwb_articles` for a
+regulation's articles (one row per article, with its number, divisions in context and text). `ams_docs.documents`
+gains language fields; `ams_docs.passages` gains `text_nl`, `text_en` and `translation_model`; `search_entries`
+keeps its shape and stores the embedding model and host.
 
 ### Pipeline modules
 
@@ -222,6 +237,7 @@ Corpus membership, each document's type, description and splitter live in `confi
 | `passages/outline.py` | Dutch article structure (`artikel`, `lid`, `a`, `b`, `1`, `i`), not SF's `((a),(1),(A),(i))` stack |
 | `passages/translate.py` | Translate `text_nl` to `text_en` once, in batch; store the model id; label |
 | `documents/housing_ordinance.py` | Split the housing ordinance by article |
+| `documents/law.py` | One passage per article of a national regulation, cited as the regulation numbers it (`7:248`), with its divisions as context |
 | `documents/woningbouwplan.py` | Split the construction plan by its own headings |
 | `documents/council_document.py` | Split council documents by headings and page |
 | `passages/search_entries.py` | Same `own`/`subtree`/`outline` logic over the translated text |
