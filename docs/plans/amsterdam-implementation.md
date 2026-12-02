@@ -43,15 +43,17 @@ amsterdam/
       .env.example
       pyproject.toml                       # package ams-docs-ingest
       alembic.ini
-      config/{sources.yaml,corpus.yaml,search.yaml}
+      config/{sources.yaml,corpus.yaml,search.yaml,areas.yaml}
+      config/sru/{<area>/<date>/manifest.json,<area>/<date>/page-<start>.xml}
+      config/{sources.<area>.yaml,corpus.<area>.yaml}
       migrations/env.py
       migrations/script.py.mako
       migrations/versions/0001_raw_ams_docs_and_ams_docs_schemas_and_the_.py
       migrations/versions/0002_bwb_articles_raw_table_for_national_law.py
-      src/ams_docs_ingest/{__init__.py,cli.py,settings.py,corpus.py}
+      src/ams_docs_ingest/{__init__.py,cli.py,settings.py,corpus.py,area.py}
       src/ams_docs_ingest/passages/{outline.py,translate.py,search_entries.py,store.py,embed.py,summary.py}
       src/ams_docs_ingest/{housing_ordinance.py,law.py,woningbouwplan.py,council_document.py}
-      tests/{conftest.py,fixtures.py,test_corpus.py,test_law.py,test_outline.py,test_translate.py,test_search_entries.py,test_embed.py}
+      tests/{conftest.py,fixtures.py,test_corpus.py,test_law.py,test_area.py,test_outline.py,test_translate.py,test_search_entries.py,test_embed.py}
   mcp-servers/
     data/                                 # TypeScript, reads ams_data
       .env.example
@@ -210,8 +212,14 @@ own ordinance is a PDF source. The national set declared now is the framework th
 housing law around it: the Huisvestingswet, the Woningwet, the Wet versterking regie volkshuisvesting, the Civil
 Code's tenancy book, the rent-price Acts, orders and regulations, the affordable-rent and good-landlordship Acts,
 the fixed-term and vacancy Acts, the rent-allowance Act and order, and the short-term-let registration order.
-Widening it to the rest of the *Wonen, onroerend goed, bouwrecht* legal area is a change to `config/sources.yaml`
-and `config/corpus.yaml`, not to the loader.
+
+The wider *Wonen, onroerend goed, bouwrecht* legal area is generated rather than typed. `config/areas.yaml` declares
+the rule — the repository's classification, the date to read, and the kinds and subjects to leave out — and the
+search service's answer is archived under `config/sru/`, then `config/sources.<area>.yaml` and
+`config/corpus.<area>.yaml` are built from it (`fetch-area`, `build-area`). The generated catalogue is gated: a run
+includes it only when it names the area with `--area`, because the docs server puts every loaded document into its
+tool descriptions, and translating and embedding a whole area is a separate, deliberate cost. The snapshot keeps the
+generated files reproducible, and `build-area --check` fails when they drift from it.
 
 | Document | Publisher | Type | Notes |
 |---|---|---|---|
@@ -238,6 +246,7 @@ keeps its shape and stores the embedding model and host.
 | `passages/translate.py` | Translate `text_nl` to `text_en` once, in batch; store the model id; label |
 | `documents/housing_ordinance.py` | Split the housing ordinance by article |
 | `documents/law.py` | One passage per article of a national regulation, cited as the regulation numbers it (`7:248`), with its divisions as context |
+| `area.py` | Generate a legal area's source and corpus files from a pinned search-service snapshot, and add it to a run only when the run names it |
 | `documents/woningbouwplan.py` | Split the construction plan by its own headings |
 | `documents/council_document.py` | Split council documents by headings and page |
 | `passages/search_entries.py` | Same `own`/`subtree`/`outline` logic over the translated text |
@@ -253,7 +262,7 @@ keeps its shape and stores the embedding model and host.
 
 ### Tests
 
-`test_translate.py` (both texts stored, model id recorded, a failure leaves the stored document unchanged), `test_outline.py` (Dutch article nesting), `test_corpus.py` (every corpus entry is a source; descriptions hold no digits), `test_embed.py` (pinned host, unusable vectors refused), against the pgvector PostGIS container.
+`test_translate.py` (both texts stored, model id recorded, a failure leaves the stored document unchanged), `test_outline.py` (Dutch article nesting), `test_corpus.py` (every corpus entry is a source; descriptions hold no digits), `test_area.py` (the snapshot's pages hash to its manifest, exclusions keep only what the rule keeps, generated keys are unique and reserved, and `build-area --check` notices drift), `test_embed.py` (pinned host, unusable vectors refused), against the pgvector PostGIS container.
 
 ## 4. Docs server: `amsterdam/mcp-servers/documents/`
 
