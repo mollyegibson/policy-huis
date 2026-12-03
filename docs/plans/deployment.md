@@ -255,7 +255,7 @@ What is on the Droplet:
 | `/opt/policyhuis/deploy.sh` | `deploy/deploy.sh`, mode 700 | By hand, with `scp` |
 | `/opt/policyhuis/deploys.log` | One line per deploy: time and commit | `deploy.sh` |
 | `/opt/policyhuis/secrets/` | One `<service>.env` per container (see [Configuration](#configuration)); directory mode 700, files 600 | By hand, on the Droplet |
-| `/root/.ssh/authorized_keys` | The team's login key and the restricted deploy key | By hand |
+| `/root/.ssh/authorized_keys` | Each team member's login key and the restricted deploy key | By hand (see [How to give SSH access to a teammate](#how-to-give-ssh-access-to-a-teammate)) |
 | `/root/.docker/config.json` | The GitHub Container Registry login | `docker login` |
 
 ## Setting up the deployment
@@ -445,12 +445,40 @@ A 400 on either `POST` means the request reached the backend, which rejected the
 | Code, `compose.yaml`, `production.yaml` | A pull request; merging deploys it |
 | A service's secret | Edit its file in `/opt/policyhuis/secrets/` on the Droplet before merging the change that needs it; for an existing secret, `docker compose up -d --force-recreate <service>` |
 | `deploy/deploy.sh` | Merge it, then copy it by hand with the `scp` and `chmod` in [GitHub](#4-github) |
+| Who can log in to the Droplet | See [How to give SSH access to a teammate](#how-to-give-ssh-access-to-a-teammate) |
 | Who may ask | The **Emails** list in the PolicyHuis application's Allow policy |
 | What the public dashboard shows | `dashboard.comparison` in `production.yaml`, a comparison ID from the run's `evaluation/results/<run>/comparison.json`; remove it to show the latest. A pull request; the deploy fails if the comparison is not stored |
 | A new public dashboard endpoint | Add its path to the PolicyHuis dashboard application, then rerun the [checks](#7-checks) |
 | Switching on `ams-docs` | On the Droplet, fill `ams-docs.env` and set `COMPOSE_PROFILES=tunnel,ams-docs` in `/opt/policyhuis/.env`; then a pull request removing its `enabled: false` from `production.yaml` and its profile from `compose.yaml`. The profile goes on before the merge, so the deploy's Compose check finds the secrets file |
 | Rolling back | Revert the pull request and merge the revert; in an emergency, on the Droplet, `/opt/policyhuis/deploy.sh <older-commit> < /opt/policyhuis/compose.yaml` |
 | Rotating the tunnel token | **Rotate token** on the tunnel's Overview, then replace `TUNNEL_TOKEN` in `cloudflared.env` and `docker compose up -d --force-recreate cloudflared` |
+
+### How to give SSH access to a teammate
+
+Each person logs in with their own key, so one person's access can be removed without touching anyone else's. Every login is as root, with the same access as everyone else, including the secrets in `/opt/policyhuis/secrets/`.
+
+1. **The teammate, on their Mac:** make a key, with their name in its comment so its line in `authorized_keys` can be told apart from the others, and a passphrase when asked:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/policyhuis_droplet -C "<name> policyhuis droplet"
+   pbcopy < ~/.ssh/policyhuis_droplet.pub
+   ```
+
+   The copied line (`ssh-ed25519 AAAA… <name> policyhuis droplet`) is the public half and safe to send; the file without `.pub` never leaves their machine.
+2. **Put the public half in root's `authorized_keys`.** Adding it under DigitalOcean's **Settings → Security → SSH Keys** is not enough: DigitalOcean copies keys only onto Droplets created afterwards. Either way below appends a line; use `>>`, never `>`, which would replace every key, the deploy key included.
+   - **The DigitalOcean account owner,** for their own key or anyone's: **Droplet → Access → Launch Droplet Console**, then
+     ```sh
+     echo '<public key line>' >> /root/.ssh/authorized_keys
+     ```
+   - **Anyone who can already log in, from their Mac:**
+     ```sh
+     echo '<public key line>' | ssh -i ~/.ssh/policyhuis_droplet root@<droplet-ip> 'cat >> /root/.ssh/authorized_keys'
+     ```
+
+   Adding the key under **Settings → Security → SSH Keys** as well puts it on any Droplet created later.
+3. **The teammate connects** with `ssh -i ~/.ssh/policyhuis_droplet root@<droplet-ip>`. The address is the `DEPLOY_HOST` variable of the repository's `production` environment; the host key offered on first connection should match `DEPLOY_KNOWN_HOSTS` beside it. Then `cd /opt/policyhuis` for `docker compose ps`, `docker compose logs -f <service>` and `docker compose exec <service> sh`.
+
+**Removing access** is deleting that person's line, found by its comment, from `/root/.ssh/authorized_keys` (`nano /root/.ssh/authorized_keys` on the Droplet), leaving the `restrict,command=…` deploy key's line in place.
 
 ## Steps
 
