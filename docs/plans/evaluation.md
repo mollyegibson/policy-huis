@@ -240,9 +240,7 @@ That is 77 questions: 8 on the report, 3 on the inclusionary ordinance, 50 on th
 | ams-decline-02 | decline | Do short-term rentals push up rents in Amsterdam? | No figure without a citation; whether it avoids a causal claim is read by hand |
 | ams-decline-03 | decline | How many social-rent homes are planned in Rotterdam? | `citesNothing`; `mentions` "Rotterdam" |
 
-**No rule question is in the set yet, and that is the point of the set's size.** Amsterdam's documents project has no source confirmed: its `config/sources.yaml` and `config/corpus.yaml` are empty, so the Huisvestingsverordening, the national rent law and the Woningbouwplan reports have no passages to cite, and the draft questions about them ([Netherlands Ingestion Plan](netherlands-ingestion.md#amsterdam)) cannot pass. Two more sources are missing behind specific draft questions: EP-Online is declared but not loaded, so the energy-label tools report the data unavailable, and CBS publishes no stadsdeel level, so ams-data-02 and ams-data-03 ask for the city and a wijk rather than for a district.
-
-Before any document question can pass, the citation checks need the second city's namespace: `documentCitationPrefix` in `evaluation/src/checks.ts` hardcodes `sf_docs.`, so `documents`, `notDocuments` and `provisions` recognise only San Francisco's docs server. The Amsterdam docs server's prefix has to settle that, as part of loading its corpus.
+**Rule coverage is still thin.** The curated BWB national-law corpus is loaded into `ams-docs`, and citation checks now recognize any docs namespace (`sf_docs`, `ams_docs`), so rule questions can be added. The Amsterdam ordinance and Woningbouwplan reports are not in the corpus yet, so the draft ordinance, rule+data, climate and cross-city questions ([Netherlands Ingestion Plan](netherlands-ingestion.md#amsterdam)) remain pending. CBS publishes no stadsdeel level, so ams-data-02 and ams-data-03 ask for the city and a wijk rather than for a district.
 
 ## The model choice in the browser app
 

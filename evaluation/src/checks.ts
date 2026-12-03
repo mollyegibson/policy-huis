@@ -28,8 +28,9 @@ export const citedIds = (text: string): ReadonlyArray<string> =>
 export const citationCandidates = (text: string): ReadonlyArray<string> =>
   [...text.matchAll(CANDIDATE)].flatMap(([, id]) => (id === undefined ? [] : [id]))
 
-/** The prefix of every citation ID of one docs server document. */
-export const documentCitationPrefix = (documentId: string): string => `sf_docs.${documentId}@`
+/** The prefix of every citation ID of one docs server document, in any docs namespace. */
+export const documentCitationPrefix = (documentId: string): RegExp =>
+  new RegExp(`\\[(?:[a-z]+_docs\\.)${documentId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@`)
 
 /** The answer's text without its citation markers. */
 const withoutMarkers = (text: string): string => text.replace(CANDIDATE, " ")
@@ -134,9 +135,9 @@ export const citedExpectedProvisions = (
   documentId: string,
   provisions: ReadonlyArray<string>
 ): Verdict => {
-  const prefix = documentCitationPrefix(documentId)
+  const prefix = new RegExp(`^(?:[a-z]+_docs\\.)${documentId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@`)
   const cited = citedIds(answer.text)
-    .filter((id) => id.startsWith(prefix))
+    .filter((id) => prefix.test(id))
     .map((id) => id.slice(id.indexOf("#") + 1))
   const covers = (expected: string, provision: string) => provision === expected || provision.startsWith(`${expected}(`)
   return cited.some((provision) => provisions.some((expected) => covers(expected, provision)))
@@ -146,6 +147,10 @@ export const citedExpectedProvisions = (
         `Expected ${provisions.join(" or ")} of ${documentId}; cited ${cited.length === 0 ? "none" : cited.join(", ")}`
       )
 }
+
+/** The answer cites any passage of `documentId` in any docs namespace. */
+export const citesDocument = (answer: Answer, documentId: string): boolean =>
+  documentCitationPrefix(documentId).test(answer.text)
 
 /**
  * Text as it is compared with expected words: lower case, every Unicode space as a plain space, every Unicode hyphen
