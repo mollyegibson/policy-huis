@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 
-import { Config, Context, Layer, Schema } from "effect"
-import type { Option, Redacted } from "effect"
+import { Config, Context, Layer, Option, Schema } from "effect"
+import type { Redacted } from "effect"
 
 import { dotEnv } from "@policyhuis/node-config"
 
@@ -63,7 +63,8 @@ export class HttpConfig extends Context.Service<
 /**
  * The API key of each cloud model configuration, by its key in `config/agent.yaml`. Environment: `FRONTIER_API_KEY`,
  * `SAME_MODEL_CLOUD_API_KEY` and `OPEN_CLOUD_API_KEY`, each optional here: only the configurations the environment offers need their keys, and
- * the model layer fails at startup when one is missing. The `local` configuration needs none.
+ * the model layer fails at startup when one is missing. The `local` configuration needs none. `frontier` falls back to
+ * `OPEN_CLOUD_API_KEY` so both cloud configurations can share one OpenRouter key when both use OpenRouter.
  */
 export class ModelApiKeysConfig extends Context.Service<
   ModelApiKeysConfig,
@@ -80,7 +81,12 @@ export class ModelApiKeysConfig extends Context.Service<
         frontier: Config.option(Config.Redacted("FRONTIER_API_KEY")),
         same_model_cloud: Config.option(Config.Redacted("SAME_MODEL_CLOUD_API_KEY")),
         open_cloud: Config.option(Config.Redacted("OPEN_CLOUD_API_KEY"))
-      })
+      }).pipe(
+        Config.map((keys) => ({
+          ...keys,
+          frontier: Option.orElse(keys.frontier, () => keys.open_cloud)
+        }))
+      )
     )
   )
 }

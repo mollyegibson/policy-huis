@@ -31,14 +31,17 @@ model:
       requestOptions:
         reasoning_effort: low # provisional; gpt-oss generated about 7x fewer tokens than at high in a test on November 6, 2026
     frontier:
-      provider: anthropic
+      provider: openai-compat
       label: Frontier Model
-      modelId: claude-opus-5-5
-      effort: low
+      baseUrl: https://openrouter.ai/api/v1 # OpenRouter's OpenAI-compatible API, shared with open_cloud
+      modelId: anthropic/claude-opus-5.5
       contextTokens: 250000 # within Claude's 1M-token context; the same budget as the open_cloud configuration
       answerTokens: 4000 # provisional; includes thinking tokens
       bytesPerToken: 3 # provisional, to be measured on real tool results
       maxConcurrentQuestions: 4 # provisional, within the account's rate limits
+      requestOptions:
+        reasoning:
+          effort: low # provisional; matches the earlier Anthropic-direct setting
 
 loop:
   maxSteps: 10 # provisional
