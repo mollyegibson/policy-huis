@@ -1,5 +1,6 @@
 import pytest
 
+from ams_docs_ingest import woningbouwplan
 from ams_docs_ingest.passages.outline import split_articles, split_headings
 from tests.fixtures import ORDINANCE_PAGES, REPORT_PAGES
 
@@ -33,3 +34,20 @@ def test_headings_split_a_report() -> None:
 def test_a_report_with_no_heading_fails() -> None:
     with pytest.raises(ValueError, match="no headings found"):
         split_headings(["Alleen lopende tekst."])
+
+
+def test_report_pages_take_their_section_from_the_outline() -> None:
+    rows = [
+        {"page": 1, "text": "Woningbouwplan\ncover", "sections": []},
+        {"page": 2, "text": "Voorwoord", "sections": ["Voorwoord"]},
+        {"page": 3, "text": "Tekst", "sections": ["1\tNieuwbouw", "1.1\tMarkt"]},
+        {"page": 4, "text": "Meer tekst", "sections": ["1\t\x07Nieuwbouw", "1.1\tMarkt"]},
+    ]
+    passages = woningbouwplan.passages(rows)
+    assert [(p.provision, p.heading, p.context) for p in passages] == [
+        ("woningbouwplan.p1", "Woningbouwplan", "Woningbouwplan"),
+        ("voorwoord.p2", "Voorwoord", "Voorwoord"),
+        ("1.1.p3", "1.1 Markt", "1 Nieuwbouw > 1.1 Markt"),
+        ("1.1.p4", "1.1 Markt", "1 Nieuwbouw > 1.1 Markt"),
+    ]
+    assert [p.ordinal for p in passages] == [0, 1, 2, 3]

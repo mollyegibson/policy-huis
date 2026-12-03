@@ -83,3 +83,19 @@ besluit_registratie_toeristische_verhuur:
   document_type: law
   description: The order requiring a host to register a short-term let of a home and to report its registration number.
   splitter: law
+
+# Amsterdam's own housing construction programme and its annual report, as the Gemeente publishes them.
+woningbouwplan_2022_2028:
+  document_type: report
+  description: >-
+    Amsterdam's housing construction plan: the programme's targets and the sites it counts on, the plan stock by
+    segment and location type, the market and financial context, and the actions and proposals to build affordable
+    housing, a good mix and to speed up and simplify construction.
+  splitter: woningbouwplan
+
+woningbouwplan_jaarrapportage_2025:
+  document_type: report
+  description: >-
+    The housing construction plan's annual report: how many homes started construction and in which segments, the
+    plan stock for the coming years, and the market, financial and policy developments that affect the programme.
+  splitter: woningbouwplan

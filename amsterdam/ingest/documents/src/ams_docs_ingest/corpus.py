@@ -38,7 +38,7 @@ class Splitter:
 
 SPLITTERS: dict[str, Splitter] = {
     "housing_ordinance": Splitter("document_pages", _page_passages(housing_ordinance.passages)),
-    "woningbouwplan": Splitter("document_pages", _page_passages(woningbouwplan.passages)),
+    "woningbouwplan": Splitter("document_pages", woningbouwplan.passages),
     "council_document": Splitter("document_pages", _page_passages(council_document.passages)),
     "law": Splitter("bwb_articles", law.passages),
 }

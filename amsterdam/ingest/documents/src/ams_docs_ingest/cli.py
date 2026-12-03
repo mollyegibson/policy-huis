@@ -142,6 +142,3 @@ def main() -> None:
                 search.subtree_chars,
             )
             print(f"{key}: {count} passages")
-
-
-
