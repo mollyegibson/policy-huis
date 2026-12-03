@@ -175,6 +175,76 @@ def test_raw_table_is_the_source_key_unless_a_pdf_names_a_shared_one() -> None:
     assert raw_table("zones", zones) == "zones"
 
 
+def test_pdf_tables_are_extracted_as_markdown_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    import policyhuis_ingest.source_types as st
+
+    monkeypatch.setattr(
+        st,
+        "pdf_tables",
+        lambda _data: [["| Naam | Aantal |\n| --- | --- |\n| A | 1 |"], []],
+    )
+    source = REPORT.model_copy(update={"tables": "markdown"})
+    rows = parse_rows(source, pdf([["page one"], ["page two"]]))
+    assert rows[0].record["tables"] == ["| Naam | Aantal |\n| --- | --- |\n| A | 1 |"]
+    assert "| Naam | Aantal |" in str(rows[0].record["text"])
+    assert rows[1].record["tables"] == []
+
+
+def test_pdf_table_markdown_renders_cells() -> None:
+    from policyhuis_ingest.source_types import _table_markdown
+
+    assert _table_markdown([["Naam", "Aantal"], ["A", "1"]]) == ("| Naam | Aantal |\n| --- | --- |\n| A | 1 |")
+    assert _table_markdown([]) is None
+
+
+def test_pdf_sections_follow_the_bookmarks() -> None:
+    from policyhuis_ingest.source_types import _sections_by_page
+
+    entries = [
+        (0, "Voorwoord", 2),
+        (0, "1 Nieuwbouw", 4),
+        (1, "1.1 Marktontwikkelingen", 4),
+        (0, "2 Bouwen", 6),
+    ]
+    assert _sections_by_page(entries, 7) == [
+        [],
+        ["Voorwoord"],
+        ["Voorwoord"],
+        ["1 Nieuwbouw", "1.1 Marktontwikkelingen"],
+        ["1 Nieuwbouw", "1.1 Marktontwikkelingen"],
+        ["2 Bouwen"],
+        ["2 Bouwen"],
+    ]
+
+
+def test_pdf_without_bookmarks_has_no_sections() -> None:
+    from policyhuis_ingest.source_types import pdf_sections
+
+    assert pdf_sections(pdf([["first page"], ["second page"]])) == [[], []]
+
+
+def test_pdf_rows_store_sections_when_outline_is_stored(monkeypatch: pytest.MonkeyPatch) -> None:
+    import policyhuis_ingest.source_types as st
+
+    monkeypatch.setattr(st, "pdf_sections", lambda _data: [["Voorwoord"], ["1 Inleiding"]])
+    source = REPORT.model_copy(update={"outline": "stored"})
+    rows = parse_rows(source, pdf([["page one"], ["page two"]]))
+    assert [row.record["sections"] for row in rows] == [["Voorwoord"], ["1 Inleiding"]]
+
+
+def test_a_dutch_printed_version_is_parsed() -> None:
+    source = REPORT.model_copy(
+        update={
+            "version_pattern": r"^(\d{1,2} [a-z]+ \d{4}) vastgesteld",
+            "version_format": "%d %B %Y",
+            "version_locale": "nl",
+        }
+    )
+    document = pdf([["31 januari 2023 vastgesteld in het College"]])
+    downloaded = download(source, FakeFetcher({REPORT_URL: document}))
+    assert parse_metadata(source, downloaded.metadata).source_version == date(2023, 1, 31)
+
+
 AMSTERDAM_API = "https://api.data.example.org/v1/plannen/woningbouwplannen_openbaar"
 PLANNEN = HalJsonApiSource(
     kind="hal_json_api",

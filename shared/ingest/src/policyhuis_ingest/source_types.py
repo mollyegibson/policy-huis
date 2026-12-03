@@ -68,6 +68,11 @@ class PdfSource(BaseModel):
     A document that marks deletions by striking text through, as amending ordinances do, declares
     `strikethrough: marked`: each page row then also holds its `lines`, with every struck run of text flagged (see
     `pdf_marked_lines`), beside the text pypdf extracts.
+
+    A document whose own bookmarks give its structure declares `outline: stored`: each page row then also holds its
+    `sections`, the titles of the bookmarks in effect at that page, outermost first (see `pdf_sections`). A Dutch
+    document that prints its version month in Dutch declares `version_locale: nl`, so `%B` matches `januari` and the
+    other Dutch month names.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -79,9 +84,12 @@ class PdfSource(BaseModel):
     version_from: Literal["printed", "pdf_mod_date"] = "printed"
     version_pattern: str | None = None
     version_format: str | None = None
+    version_locale: Literal["en", "nl"] = "en"
     format: Literal["pdf"]
     raw_table: str | None = None
     strikethrough: Literal["ignored", "marked"] = "ignored"
+    tables: Literal["ignored", "markdown"] = "ignored"
+    outline: Literal["ignored", "stored"] = "ignored"
 
     @model_validator(mode="after")
     def _one_way_to_the_version(self) -> PdfSource:
@@ -310,6 +318,66 @@ def pdf_pages(data: bytes) -> list[str]:
         pypdf_logger.setLevel(level)
 
 
+def _sections_by_page(entries: list[tuple[int, str, int]], page_count: int) -> list[list[str]]:
+    """Each page's bookmark path from `entries` (level, title, 1-based page), outermost first.
+
+    The bookmarks are in document order. A page takes the path of the last bookmark at or before it, so a section
+    that starts on a page labels that page; pages before the first bookmark have no path."""
+    pages: list[list[str]] = [[] for _ in range(page_count)]
+    stack: list[tuple[int, str]] = []
+    current = 1
+    for level, title, page in sorted(entries, key=lambda entry: entry[2]):
+        page = min(max(page, 1), page_count)
+        while current < page:
+            pages[current - 1] = [name for _, name in stack]
+            current += 1
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, title))
+        pages[page - 1] = [name for _, name in stack]
+    while current <= page_count:
+        pages[current - 1] = [name for _, name in stack]
+        current += 1
+    return pages
+
+
+def pdf_sections(data: bytes) -> list[list[str]]:
+    """Each page's path through the PDF's own bookmarks, outermost first, as `PdfSource.outline: stored` records."""
+    reader = PdfReader(io.BytesIO(data))
+    entries: list[tuple[int, str, int]] = []
+
+    def walk(items: list[Any], level: int) -> None:
+        for item in items:
+            if isinstance(item, list):
+                walk(item, level + 1)
+            else:
+                try:
+                    page = reader.get_destination_page_number(item) + 1
+                except KeyError, ValueError:
+                    continue
+                entries.append((level, str(item.title), page))
+
+    walk(reader.outline, 0)
+    return _sections_by_page(entries, len(reader.pages))
+
+
+_DUTCH_MONTHS = {
+    "januari": "January",
+    "februari": "February",
+    "maart": "March",
+    "april": "April",
+    "mei": "May",
+    "juni": "June",
+    "juli": "July",
+    "augustus": "August",
+    "september": "September",
+    "oktober": "October",
+    "november": "November",
+    "december": "December",
+}
+_DUTCH_MONTH = re.compile(r"\b(" + "|".join(_DUTCH_MONTHS) + r")\b")
+
+
 _STRIKE_BAND = (0.35, 0.75)
 """Where a drawn line must cross a character, as a share of its height from the top, to strike it: a strikethrough
 crosses near the middle (0.55 in the ordinances measured), an underline near the baseline or below it (0.87 to 1.2), and
@@ -381,6 +449,38 @@ def pdf_marked_lines(data: bytes) -> list[list[list[dict[str, object]]]]:
                     current.append(word)
                 lines.append(_spans(current, rules))
             pages.append(lines)
+    return pages
+
+
+def _table_markdown(table: list[list[object | None]]) -> str | None:
+    """A pdfplumber table as markdown; None when it has no rows."""
+    rows = [[("" if cell is None else " ".join(str(cell).split())) for cell in row] for row in table]
+    rows = [row for row in rows if any(cell for cell in row)]
+    if not rows:
+        return None
+    width = max(len(row) for row in rows)
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    header = rows[0]
+    body = rows[1:] or [[""] * width]
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join("---" for _ in header) + " |",
+        *("| " + " | ".join(row) + " |" for row in body),
+    ]
+    return "\n".join(lines)
+
+
+def pdf_tables(data: bytes) -> list[list[str]]:
+    """Each page's extracted tables as markdown, in page order."""
+    pages: list[list[str]] = []
+    with pdfplumber.open(io.BytesIO(data)) as document:
+        for page in document.pages:
+            tables: list[str] = []
+            for table in page.extract_tables() or []:
+                markdown = _table_markdown(table)
+                if markdown is not None:
+                    tables.append(markdown)
+            pages.append(tables)
     return pages
 
 
@@ -652,7 +752,10 @@ def _pdf_version(source: PdfSource, doc: dict[str, str]) -> date:
         return date.fromisoformat(doc["pdf_mod_date"])
     if source.version_format is None:
         raise ValueError(f"{source.url}: a printed version needs version_format")
-    return datetime.strptime(doc["printed_version"], source.version_format).date()
+    printed = doc["printed_version"]
+    if source.version_locale == "nl":
+        printed = _DUTCH_MONTH.sub(lambda match: _DUTCH_MONTHS[match.group(1)], printed)
+    return datetime.strptime(printed, source.version_format).date()
 
 
 @dataclass(frozen=True)
@@ -688,13 +791,21 @@ def iter_rows(source: Source, data: bytes) -> Iterator[RawRow]:
         return
     if source.format == "pdf":
         texts = pdf_pages(data)
-        if isinstance(source, PdfSource) and source.strikethrough == "marked":
-            marked = pdf_marked_lines(data)
-            for n, (text, lines) in enumerate(zip(texts, marked, strict=True), 1):
-                yield RawRow(record={"page": n, "text": text, "lines": lines}, geometry=None)
-            return
+        tables = pdf_tables(data) if isinstance(source, PdfSource) and source.tables == "markdown" else None
+        sections = pdf_sections(data) if isinstance(source, PdfSource) and source.outline == "stored" else None
+        marked = pdf_marked_lines(data) if isinstance(source, PdfSource) and source.strikethrough == "marked" else None
         for n, text in enumerate(texts, 1):
-            yield RawRow(record={"page": n, "text": text}, geometry=None)
+            record: dict[str, object] = {"page": n, "text": text}
+            if sections is not None:
+                record["sections"] = sections[n - 1]
+            if tables is not None:
+                page_tables = tables[n - 1]
+                record["tables"] = page_tables
+                if page_tables:
+                    record["text"] = text + "\n\n" + "\n\n".join(page_tables)
+            if marked is not None:
+                record["lines"] = marked[n - 1]
+            yield RawRow(record=record, geometry=None)
         return
     if isinstance(source, EpOnlineSource):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
