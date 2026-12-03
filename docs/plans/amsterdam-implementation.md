@@ -248,7 +248,7 @@ generated files reproducible, and `build-area --check` fails when they drift fro
 | Woningbouwplan | Gemeente Amsterdam | report | Housing construction plan; targets and locations |
 | Wonen in Amsterdam | Gemeente Amsterdam | report | Housing in Amsterdam reports |
 | Council documents | Gemeente Amsterdam / Open Raadsinformatie | reference | For policy-staff questions; check reuse terms |
-| Huurcommissie guidance | Huurcommissie | reference | For resident-facing answers, if residents are in scope |
+| Beleidsboek Woningwaardering zelfstandige woonruimte | Huurcommissie | reference | Loaded (juli 2026, CC0 site terms); versioned PDF split by numbered headings/bijlagen; dense bijlage tables lossy in plain text |
 
 Corpus membership, each document's type, description and splitter live in `config/corpus.yaml`. Descriptions are worded from the document itself and hold no digits.
 
@@ -265,8 +265,9 @@ keeps its shape and stores the embedding model and host.
 |---|---|
 | `passages/outline.py` | Dutch article structure (`artikel`, `lid`, `a`, `b`, `1`, `i`), not SF's `((a),(1),(A),(i))` stack |
 | `passages/translate.py` | Translate `text_nl` to `text_en` once, in batch; store the model id; label |
-| `documents/housing_ordinance.py` | Split the housing ordinance by article |
-| `documents/law.py` | One passage per article of a national regulation, cited as the regulation numbers it (`7:248`), with its divisions as context |
+| `housing_ordinance.py` | Split the housing ordinance by article |
+| `law.py` | One passage per article of a national regulation, cited as the regulation numbers it (`7:248`), with its divisions as context |
+| `huurcommissie_beleidsboek.py` | Split a Huurcommissie beleidsboek by numbered headings and bijlagen, skipping TOC/table-row noise |
 | `area.py` | Generate a legal area's source and corpus files from a pinned search-service snapshot, and add it to a run only when the run names it |
 | `documents/woningbouwplan.py` | One passage per page, under the section the PDF's own bookmarks name (stored by `PdfSource.outline`) |
 | `documents/council_document.py` | Split council documents by headings and page |

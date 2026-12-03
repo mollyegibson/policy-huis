@@ -9,7 +9,7 @@ import yaml
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ams_docs_ingest import council_document, housing_ordinance, law, woningbouwplan
+from ams_docs_ingest import council_document, housing_ordinance, huurcommissie_beleidsboek, law, woningbouwplan
 from ams_docs_ingest.passages.embed import Embedder
 from ams_docs_ingest.passages.outline import Passage
 from ams_docs_ingest.passages.search_entries import search_entries
@@ -42,6 +42,7 @@ class Splitter:
 SPLITTERS: dict[str, Splitter] = {
     "housing_ordinance": Splitter("document_pages", _page_passages(housing_ordinance.passages)),
     "woningbouwplan": Splitter("document_pages", woningbouwplan.passages),
+    "huurcommissie_beleidsboek": Splitter("document_pages", _page_passages(huurcommissie_beleidsboek.passages)),
     "council_document": Splitter("document_pages", _page_passages(council_document.passages)),
     "law": Splitter("bwb_articles", lambda rows, _title: law.passages(rows)),
 }
@@ -54,7 +55,7 @@ class CorpusEntry(BaseModel):
 
     document_type: Literal["law", "report", "reference"]
     description: str = Field(min_length=1)
-    splitter: Literal["housing_ordinance", "woningbouwplan", "council_document", "law"]
+    splitter: Literal["housing_ordinance", "woningbouwplan", "huurcommissie_beleidsboek", "council_document", "law"]
 
     @field_validator("description")
     @classmethod

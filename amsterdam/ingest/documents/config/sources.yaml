@@ -176,3 +176,16 @@ huisvestingsverordening_amsterdam_2024:
   version_format: '%Y-%m-%d'
   format: html
   raw_table: document_pages
+
+# Huurcommissie policy book: how the points system for self-contained dwellings is applied.
+huurcommissie_beleidsboek_zelfstandige_woonruimte:
+  kind: pdf
+  url: https://www.huurcommissie.nl/site/binaries/site-content/collections/documents/2026/07/01/beleidsboek-woningwaardering-zelfstandige-woonruimte/beleidsboek-woningwaardering-zelfstandige-woonruimte-juli-2026.pdf
+  title: Beleidsboek Woningwaardering zelfstandige woonruimte
+  publisher: Huurcommissie
+  version_pattern: 'Versie ([a-z]+ \d{4})'
+  version_format: '%B %Y'
+  version_locale: nl
+  format: pdf
+  raw_table: document_pages
+  tables: ignored

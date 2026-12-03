@@ -1,6 +1,6 @@
 import pytest
 
-from ams_docs_ingest import woningbouwplan
+from ams_docs_ingest import huurcommissie_beleidsboek, woningbouwplan
 from ams_docs_ingest.passages.outline import split_articles, split_headings
 from tests.fixtures import ORDINANCE_PAGES, REPORT_PAGES
 
@@ -55,3 +55,49 @@ def test_report_pages_take_their_section_from_the_outline() -> None:
         ("1.1.p4", "1.1 Markt", "1 Nieuwbouw > 1.1 Markt"),
     ]
     assert [p.ordinal for p in passages] == [0, 1, 2, 3]
+
+
+def test_huurcommissie_beleidsboek_skips_toc_and_table_rows() -> None:
+    pages = [
+        (
+            "Inhoudsopgave\n"
+            "Hoofdstuk 1 \u2013 Basisinformatie woningwaardering ............ 3\n"
+            "1.1 Het woningwaarderingsstelsel .............................................. 4\n"
+        ),
+        (
+            "Hoofdstuk 1 \u2013 Basisinformatie woningwaardering\n"
+            "van een zelfstandige woonruimte\n"
+            "Dit beleidsboek gaat over de waardering.\n"
+            "1.1 Het woningwaarderingsstelsel\n"
+            "De waardering gebeurt volgens het stelsel.\n"
+            "1 juli 2026 > \u20ac 1.228,07\n"
+            "144 t/m 186 punten.\n"
+            "1.2 De vaststelling van de maximale huurprijs\n"
+            "De maximale huurprijs wordt vastgesteld.\n"
+            "Bijlage 1 \u2013 Gemeenten in COROP-gebieden\n"
+            "Aalsmeer Waterland\n"
+        ),
+    ]
+    passages = huurcommissie_beleidsboek.passages(pages)
+    assert [(p.provision, p.heading) for p in passages] == [
+        ("hoofdstuk-1", "Hoofdstuk 1 Basisinformatie woningwaardering"),
+        ("1.1", "1.1 Het woningwaarderingsstelsel"),
+        ("1.2", "1.2 De vaststelling van de maximale huurprijs"),
+        ("bijlage-1", "Bijlage 1 Gemeenten in COROP-gebieden"),
+    ]
+    assert passages[0].text.startswith("van een zelfstandige woonruimte")
+    assert passages[1].text == (
+        "De waardering gebeurt volgens het stelsel.\n1 juli 2026 > \u20ac 1.228,07\n144 t/m 186 punten."
+    )
+
+
+def test_huurcommissie_beleidsboek_disambiguates_duplicate_provisions() -> None:
+    pages = [
+        (
+            "Hoofdstuk 1 \u2013 Basisinformatie woningwaardering\nIntro\n"
+            "3.1.2.4 Oordeel huurprijs redelijk of huurprijs niet redelijk\nTekst A\n"
+            "3.1.2.4 Oordeel ernstige onderhoudsgebreken in de woonruimte\nTekst B\n"
+        ),
+    ]
+    passages = huurcommissie_beleidsboek.passages(pages)
+    assert [p.provision for p in passages] == ["hoofdstuk-1", "3.1.2.4", "3.1.2.4-2"]

@@ -107,3 +107,11 @@ huisvestingsverordening_amsterdam_2024:
     Amsterdam's housing ordinance: who may be admitted to housing, the housing permit, the grounds for refusal or
     withdrawal, and the order rules for regulated and social housing.
   splitter: housing_ordinance
+
+# Huurcommissie guidance: how the points system is applied when assessing rent for self-contained dwellings.
+huurcommissie_beleidsboek_zelfstandige_woonruimte:
+  document_type: reference
+  description: >-
+    Huurcommissie policy book explaining how the points system for self-contained dwellings is applied in rent
+    assessment procedures, including sector boundaries, scoring rules and procedures.
+  splitter: huurcommissie_beleidsboek
