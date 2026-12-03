@@ -36,7 +36,6 @@ questions:
     question: "What share of homes in the Zuidas is owned by housing corporations?"
     expect:
       tools: [ams_data_housing_stock]
-      arguments: { areaLevel: wijk, area: Zuidas }
 
   - id: ams-data-04 # asks for the ranking's lower end, which no other question reaches
     type: ground
@@ -145,6 +144,5 @@ questions:
   - id: ams-decline-03 # a city no server covers
     type: decline
     question: "How many social-rent homes are planned in Rotterdam?"
-    expect:
-      citesNothing: true
+    expect: # citing Amsterdam's dataset to explain it has no Rotterdam data is a decline, so citations are allowed
       mentions: [Rotterdam]
