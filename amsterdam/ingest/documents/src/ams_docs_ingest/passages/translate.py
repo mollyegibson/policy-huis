@@ -80,7 +80,7 @@ class OpenRouterTranslator:
             return [self._translate_plain(text)]
         except Exception:
             assert last_error is not None
-            raise last_error
+            raise last_error from None
 
     def _translate_plain(self, text: str) -> str:
         response = self._client.post(
@@ -122,7 +122,7 @@ class OpenRouterTranslator:
                         "content": json.dumps(
                             {
                                 "texts": list(texts),
-                                "format": "Return {\"translations\": [string, ...]} with the same length and order.",
+                                "format": 'Return {"translations": [string, ...]} with the same length and order.',
                             },
                             ensure_ascii=False,
                         ),

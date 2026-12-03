@@ -62,20 +62,22 @@ def test_openrouter_translator_batches_and_returns_translations() -> None:
     assert body["temperature"] == 0
 
 
-def test_openrouter_translator_rejects_bad_shape() -> None:
+def test_openrouter_translator_retries_a_bad_batch_one_text_at_a_time() -> None:
     import json
 
     import httpx
 
     from ams_docs_ingest.passages.translate import OpenRouterTranslator
 
-    def handle(_request: httpx.Request) -> httpx.Response:
+    def handle(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        texts = json.loads(body["messages"][1]["content"])["texts"]
+        translations = ["only one"] if len(texts) > 1 else [f"EN: {texts[0]}"]
         return httpx.Response(
             200,
-            json={"choices": [{"message": {"content": json.dumps({"translations": ["only one"]})}}]},
+            json={"choices": [{"message": {"content": json.dumps({"translations": translations})}}]},
         )
 
     client = httpx.Client(transport=httpx.MockTransport(handle))
     translator = OpenRouterTranslator(client, "https://router.test/api/v1", "k", "m")
-    with pytest.raises(ValueError, match="1 translations for 2 texts"):
-        translator.translate(["a", "b"])
+    assert translator.translate(["a", "b"]) == ["EN: a", "EN: b"]
