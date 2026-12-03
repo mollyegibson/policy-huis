@@ -38,14 +38,18 @@ def test_a_report_with_no_heading_fails() -> None:
 
 def test_report_pages_take_their_section_from_the_outline() -> None:
     rows = [
-        {"page": 1, "text": "Woningbouwplan\ncover", "sections": []},
+        {"page": 1, "text": "Jaarrapportage\ncover", "sections": []},
         {"page": 2, "text": "Voorwoord", "sections": ["Voorwoord"]},
         {"page": 3, "text": "Tekst", "sections": ["1\tNieuwbouw", "1.1\tMarkt"]},
         {"page": 4, "text": "Meer tekst", "sections": ["1\t\x07Nieuwbouw", "1.1\tMarkt"]},
     ]
-    passages = woningbouwplan.passages(rows)
+    passages = woningbouwplan.passages(rows, "Woningbouwplan 2022-2028 - Jaarrapportage 2025")
     assert [(p.provision, p.heading, p.context) for p in passages] == [
-        ("woningbouwplan.p1", "Woningbouwplan", "Woningbouwplan"),
+        (
+            "woningbouwplan-2022-2028-jaarrapportage-2025.p1",
+            "Woningbouwplan 2022-2028 - Jaarrapportage 2025",
+            "Woningbouwplan 2022-2028 - Jaarrapportage 2025",
+        ),
         ("voorwoord.p2", "Voorwoord", "Voorwoord"),
         ("1.1.p3", "1.1 Markt", "1 Nieuwbouw > 1.1 Markt"),
         ("1.1.p4", "1.1 Markt", "1 Nieuwbouw > 1.1 Markt"),

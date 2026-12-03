@@ -22,18 +22,15 @@ def _key(heading: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-") or "document"
 
 
-def passages(rows: Sequence[Mapping[str, object]]) -> list[Passage]:
+def passages(rows: Sequence[Mapping[str, object]], title: str) -> list[Passage]:
     """One passage per page, with the page's outline path as its context.
 
     The loader stores each page's `sections` from the PDF's own bookmarks (`PdfSource.outline: stored`). A page before
-    the first bookmark is headed by the document's title, its first page's first line. The provision is the deepest
-    section's number followed by `.p<page>`, so the docs server cites the page as `<context>, p. <page>`.
+    the first bookmark is headed by the document's title, which its manifest holds, so the page is never attributed to
+    a section it is not in. The provision is the deepest section's number followed by `.p<page>`, so the docs server
+    cites the page as `<context>, p. <page>`.
     """
     result: list[Passage] = []
-    title = next(
-        (line.strip() for line in str(rows[0]["text"]).split("\n") if line.strip()),
-        "Document",
-    )
     for row in rows:
         page = int(row["page"])
         stored = row.get("sections")

@@ -19,10 +19,10 @@ from ams_docs_ingest.passages.translate import Translator, translate_passages
 
 def _page_passages(
     rule: Callable[[Sequence[str]], list[Passage]],
-) -> Callable[[Sequence[Mapping[str, Any]]], list[Passage]]:
+) -> Callable[[Sequence[Mapping[str, Any]], str], list[Passage]]:
     """A rule over page text, applied to the rows a PDF's pages are stored in."""
 
-    def split(rows: Sequence[Mapping[str, Any]]) -> list[Passage]:
+    def split(rows: Sequence[Mapping[str, Any]], _title: str) -> list[Passage]:
         return rule([str(row["text"]) for row in rows])
 
     return split
@@ -30,17 +30,20 @@ def _page_passages(
 
 @dataclass(frozen=True)
 class Splitter:
-    """How a document is split: the raw table its rows are in, and the rule that makes passages of them."""
+    """How a document is split: the raw table its rows are in, and the rule that makes passages of them.
+
+    The rule also takes the document's title from its load manifest, which a report needs to head the pages that come
+    before its first bookmark."""
 
     raw_table: str
-    passages: Callable[[Sequence[Mapping[str, Any]]], list[Passage]]
+    passages: Callable[[Sequence[Mapping[str, Any]], str], list[Passage]]
 
 
 SPLITTERS: dict[str, Splitter] = {
     "housing_ordinance": Splitter("document_pages", _page_passages(housing_ordinance.passages)),
     "woningbouwplan": Splitter("document_pages", woningbouwplan.passages),
     "council_document": Splitter("document_pages", _page_passages(council_document.passages)),
-    "law": Splitter("bwb_articles", law.passages),
+    "law": Splitter("bwb_articles", lambda rows, _title: law.passages(rows)),
 }
 
 
@@ -147,7 +150,7 @@ def _read_document(
     ]
     if not rows:
         raise ValueError(f"{document_id} has no rows in {splitter.raw_table}; load it before building its passages")
-    passages = splitter.passages(rows)
+    passages = splitter.passages(rows, title)
     document = Document(
         document_id=document_id,
         title=title,
