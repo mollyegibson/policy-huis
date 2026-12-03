@@ -10,7 +10,7 @@ from policyhuis_ingest.load import ingest, loader_version
 from ams_docs_ingest.area import build_area, catalogue, fetch_area, load_areas
 from ams_docs_ingest.corpus import build_passages, load_search_config
 from ams_docs_ingest.passages.embed import OpenRouterEmbedder
-from ams_docs_ingest.passages.translate import Translator
+from ams_docs_ingest.passages.translate import OpenRouterTranslator
 from ams_docs_ingest.settings import (
     CORPUS_SCHEMA,
     PROJECT_DIR,
@@ -116,8 +116,13 @@ def main() -> None:
         raise SystemExit("Set translation_model in config/search.yaml; the translation model is chosen in spike S3")
     if settings.openrouter_api_key is None:
         raise SystemExit("Set OPENROUTER_API_KEY in .env to translate and embed the passages")
-    translator = _translator()
     with httpx.Client(timeout=600) as client:
+        translator = OpenRouterTranslator(
+            client,
+            search.embedding_api,
+            settings.openrouter_api_key.get_secret_value(),
+            search.translation_model,
+        )
         embedder = OpenRouterEmbedder(
             client,
             search.embedding_api,
@@ -139,9 +144,4 @@ def main() -> None:
             print(f"{key}: {count} passages")
 
 
-def _translator() -> Translator:
-    """The OpenRouter translator, implemented with spike S3."""
-    raise SystemExit(
-        "The translation model and its OpenRouter prompt are chosen in spike S3; see "
-        "docs/plans/amsterdam-implementation.md"
-    )
+
