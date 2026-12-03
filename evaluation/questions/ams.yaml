@@ -115,6 +115,16 @@ questions:
         document: besluit_registratie_toeristische_verhuur
         any: ["3"]
 
+  - id: ams-rule-04
+    type: rule
+    question: "Under the Huisvestingsverordening Amsterdam 2024, on what grounds can the municipality refuse a housing permit?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [huisvestingsverordening_amsterdam_2024]
+      provisions:
+        document: huisvestingsverordening_amsterdam_2024
+        any: ["2.3.2"]
+
   - id: ams-report-01
     type: report
     question: "What does Amsterdam's Woningbouwplan 2022-2028 say about how many homes it plans to build each year and how the programme is divided between social, middle and free sector?"
