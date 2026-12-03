@@ -107,12 +107,14 @@ export const EnergyLabelsSummary = Tool.make("energy_labels_summary", {
     "Count the energy labels registered for Amsterdam addresses, by label class or by the building's construction " +
     "period. The register holds one label per thermally zoned part of a building, so a building can hold several " +
     "labels: count labels, not buildings. A label says how energy efficient a home was when it was registered, and " +
-    "an efficient label is not proof the home still performs that way. Say which load of the register the counts " +
-    "come from, and give its date.",
+    "an efficient label is not proof the home still performs that way. Labels the register has not classified are " +
+    "grouped as unknown. Filter by a buurt to count labels in that neighborhood. Say which load of the register " +
+    "the counts come from, and give its date.",
   parameters: Schema.Struct({
     groupBy: Schema.Literals(["label_class", "build_year_band"]),
     labelClass: OptionalParam(LabelClass),
-    buildYearBand: OptionalParam(BuildYearBand)
+    buildYearBand: OptionalParam(BuildYearBand),
+    buurt: OptionalParam(Schema.String.annotate({ description: "A buurt name or code, as listed in tool results" }))
   }),
   success: Schema.Struct({
     groups: Schema.Array(Schema.Struct({ key: Schema.String, labels: NonNegativeInt })),

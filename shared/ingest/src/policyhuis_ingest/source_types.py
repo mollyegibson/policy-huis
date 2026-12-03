@@ -5,8 +5,10 @@ import json
 import logging
 import re
 import zipfile
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 from urllib.parse import quote
@@ -14,8 +16,22 @@ from urllib.parse import quote
 import pdfplumber
 import yaml
 from pdfplumber.utils import cluster_objects
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
 from pypdf import PdfReader
+
+from policyhuis_ingest.bwb import (
+    LICENSE as BWB_LICENSE,
+)
+from policyhuis_ingest.bwb import (
+    BwbSource,
+    manifest_url,
+    parse_manifest,
+    parse_state,
+    select_state,
+    state_url,
+    verify_state,
+    work_url,
+)
 
 
 class SocrataSource(BaseModel):
@@ -53,6 +69,11 @@ class PdfSource(BaseModel):
     A document that marks deletions by striking text through, as amending ordinances do, declares
     `strikethrough: marked`: each page row then also holds its `lines`, with every struck run of text flagged (see
     `pdf_marked_lines`), beside the text pypdf extracts.
+
+    A document whose own bookmarks give its structure declares `outline: stored`: each page row then also holds its
+    `sections`, the titles of the bookmarks in effect at that page, outermost first (see `pdf_sections`). A Dutch
+    document that prints its version month in Dutch declares `version_locale: nl`, so `%B` matches `januari` and the
+    other Dutch month names.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -64,9 +85,12 @@ class PdfSource(BaseModel):
     version_from: Literal["printed", "pdf_mod_date"] = "printed"
     version_pattern: str | None = None
     version_format: str | None = None
+    version_locale: Literal["en", "nl"] = "en"
     format: Literal["pdf"]
     raw_table: str | None = None
     strikethrough: Literal["ignored", "marked"] = "ignored"
+    tables: Literal["ignored", "markdown"] = "ignored"
+    outline: Literal["ignored", "stored"] = "ignored"
 
     @model_validator(mode="after")
     def _one_way_to_the_version(self) -> PdfSource:
@@ -77,6 +101,28 @@ class PdfSource(BaseModel):
         if self.version_from == "pdf_mod_date" and not neither:
             raise ValueError("version_pattern and version_format apply only to a printed version")
         return self
+
+
+class HtmlSource(BaseModel):
+    """An HTML page, loaded as one row of extracted text for document splitting.
+
+    The raw HTML is archived; the extracted text is what gets split into passages. `version_pattern` is a regular
+    expression with one group capturing the version, matched in the HTML source, which must match exactly once
+    (`^` and `$` match at each line); `version_format` is the group's `strptime` format. `version_locale: nl` matches
+    Dutch month names in that captured text.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["html"]
+    url: str
+    title: str
+    publisher: str
+    version_pattern: str
+    version_format: str
+    version_locale: Literal["en", "nl"] = "en"
+    format: Literal["html"]
+    raw_table: str | None = None
 
 
 class HalJsonApiSource(BaseModel):
@@ -118,6 +164,27 @@ class CsvDownloadSource(BaseModel):
     longitude_field: str | None = None
 
 
+class ZipCsvDownloadSource(BaseModel):
+    """A ZIP file holding one CSV, downloaded from a stable URL.
+
+    The version is the date of the CSV entry inside the ZIP, as recorded in the archive. `fields`, when given, keeps
+    only those columns in each row's record; the downloaded ZIP is still archived whole, and the selection is recorded
+    in the load manifest's row filter so the projection is auditable. `retention: latest` makes a load replace the rows
+    of earlier loads of this source, as for a full register snapshot.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["zip_csv_download"]
+    url: str
+    title: str
+    publisher: str
+    format: Literal["zip"]
+    license: str | None = None
+    fields: tuple[str, ...] = ()
+    retention: Literal["all", "latest"] = "all"
+
+
 class EpOnlineSource(BaseModel):
     """A file from RVO's EP-Online public API for the Dutch energy label register.
 
@@ -126,6 +193,12 @@ class EpOnlineSource(BaseModel):
     `downloadUrl` for the ZIP of the file itself; the token is never stored. The API key is a secret: it is passed to
     `download` by the caller, from settings, and must not appear in config files. The file is one ZIP holding one CSV
     whose first lines are metadata records; the rows follow the header line that starts with `Registratiedatum;`.
+
+    `bag_prefixes` keeps only the rows whose BAG verblijfsobject, ligplaats or standplaats ID starts with one of these
+    municipality codes, which narrows the national register to the city; the downloaded file is archived whole.
+    `retention: latest` makes a load
+    replace the rows of earlier loads of this source: the file is the whole current register, so past months would be
+    superseded snapshots in the raw table. The archived files still keep every load.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -135,6 +208,16 @@ class EpOnlineSource(BaseModel):
     title: str
     publisher: str
     format: Literal["zip"]
+    bag_prefixes: tuple[str, ...] = ()
+    retention: Literal["all", "latest"] = "all"
+
+    @field_validator("bag_prefixes")
+    @classmethod
+    def _prefixes_are_municipality_codes(cls, prefixes: tuple[str, ...]) -> tuple[str, ...]:
+        for prefix in prefixes:
+            if re.fullmatch(r"[0-9]{4}", prefix) is None:
+                raise ValueError(f"{prefix!r}: a BAG prefix is four digits")
+        return prefixes
 
 
 class CbsOdataSource(BaseModel):
@@ -166,10 +249,13 @@ type Source = (
     SocrataSource
     | ArcGisLayerSource
     | PdfSource
+    | HtmlSource
     | HalJsonApiSource
     | CsvDownloadSource
+    | ZipCsvDownloadSource
     | EpOnlineSource
     | CbsOdataSource
+    | BwbSource
 )
 
 
@@ -179,10 +265,13 @@ class _SourcesFile(BaseModel):
         SocrataSource
         | ArcGisLayerSource
         | PdfSource
+        | HtmlSource
         | HalJsonApiSource
         | CsvDownloadSource
+        | ZipCsvDownloadSource
         | EpOnlineSource
-        | CbsOdataSource,
+        | CbsOdataSource
+        | BwbSource,
     ]
 
 
@@ -206,6 +295,7 @@ class SourceMetadata:
     license: str | None
     source_version: date
     source_url: str
+    row_filter: str | None = None
 
 
 @dataclass(frozen=True)
@@ -225,8 +315,21 @@ def _blank_to_none(value: object) -> str | None:
 
 
 def raw_table(source_key: str, source: Source) -> str:
-    """The raw table a source loads into: its own key, unless a PDF source names a shared table."""
-    return source.raw_table if isinstance(source, PdfSource) and source.raw_table is not None else source_key
+    """The raw table a source loads into: its own key, unless a source names a table several documents share."""
+    if isinstance(source, (PdfSource, HtmlSource, BwbSource)) and source.raw_table is not None:
+        return source.raw_table
+    return source_key
+
+
+def row_filter(source: Source) -> str | None:
+    """The rule that narrows or projects a source at load, as the load manifest records it."""
+    if isinstance(source, CbsOdataSource):
+        return source.filter
+    if isinstance(source, EpOnlineSource) and source.bag_prefixes:
+        return f"a BAG object ID starts with one of {', '.join(source.bag_prefixes)}"
+    if isinstance(source, ZipCsvDownloadSource) and source.fields:
+        return f"columns: {', '.join(source.fields)}"
+    return None
 
 
 def pdf_pages(data: bytes) -> list[str]:
@@ -238,6 +341,66 @@ def pdf_pages(data: bytes) -> list[str]:
         return [page.extract_text() for page in PdfReader(io.BytesIO(data)).pages]
     finally:
         pypdf_logger.setLevel(level)
+
+
+def _sections_by_page(entries: list[tuple[int, str, int]], page_count: int) -> list[list[str]]:
+    """Each page's bookmark path from `entries` (level, title, 1-based page), outermost first.
+
+    The bookmarks are in document order. A page takes the path of the last bookmark at or before it, so a section
+    that starts on a page labels that page; pages before the first bookmark have no path."""
+    pages: list[list[str]] = [[] for _ in range(page_count)]
+    stack: list[tuple[int, str]] = []
+    current = 1
+    for level, title, page in sorted(entries, key=lambda entry: entry[2]):
+        page = min(max(page, 1), page_count)
+        while current < page:
+            pages[current - 1] = [name for _, name in stack]
+            current += 1
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, title))
+        pages[page - 1] = [name for _, name in stack]
+    while current <= page_count:
+        pages[current - 1] = [name for _, name in stack]
+        current += 1
+    return pages
+
+
+def pdf_sections(data: bytes) -> list[list[str]]:
+    """Each page's path through the PDF's own bookmarks, outermost first, as `PdfSource.outline: stored` records."""
+    reader = PdfReader(io.BytesIO(data))
+    entries: list[tuple[int, str, int]] = []
+
+    def walk(items: list[Any], level: int) -> None:
+        for item in items:
+            if isinstance(item, list):
+                walk(item, level + 1)
+            else:
+                try:
+                    page = reader.get_destination_page_number(item) + 1
+                except KeyError, ValueError:
+                    continue
+                entries.append((level, str(item.title), page))
+
+    walk(reader.outline, 0)
+    return _sections_by_page(entries, len(reader.pages))
+
+
+_DUTCH_MONTHS = {
+    "januari": "January",
+    "februari": "February",
+    "maart": "March",
+    "april": "April",
+    "mei": "May",
+    "juni": "June",
+    "juli": "July",
+    "augustus": "August",
+    "september": "September",
+    "oktober": "October",
+    "november": "November",
+    "december": "December",
+}
+_DUTCH_MONTH = re.compile(r"\b(" + "|".join(_DUTCH_MONTHS) + r")\b")
 
 
 _STRIKE_BAND = (0.35, 0.75)
@@ -314,8 +477,133 @@ def pdf_marked_lines(data: bytes) -> list[list[list[dict[str, object]]]]:
     return pages
 
 
-def _printed_version(source: PdfSource, pattern: str, pages: list[str]) -> str:
-    matches = [m.group(1) for page in pages for m in re.finditer(pattern, page, re.MULTILINE)]
+def _table_markdown(table: list[list[object | None]]) -> str | None:
+    """A pdfplumber table as markdown; None when it has no rows."""
+    rows = [[("" if cell is None else " ".join(str(cell).split())) for cell in row] for row in table]
+    rows = [row for row in rows if any(cell for cell in row)]
+    if not rows:
+        return None
+    width = max(len(row) for row in rows)
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    header = rows[0]
+    body = rows[1:] or [[""] * width]
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join("---" for _ in header) + " |",
+        *("| " + " | ".join(row) + " |" for row in body),
+    ]
+    return "\n".join(lines)
+
+
+def pdf_tables(data: bytes) -> list[list[str]]:
+    """Each page's extracted tables as markdown, in page order."""
+    pages: list[list[str]] = []
+    with pdfplumber.open(io.BytesIO(data)) as document:
+        for page in document.pages:
+            tables: list[str] = []
+            for table in page.extract_tables() or []:
+                markdown = _table_markdown(table)
+                if markdown is not None:
+                    tables.append(markdown)
+            pages.append(tables)
+    return pages
+
+
+_HTML_BLOCKS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "figcaption",
+        "figure",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "li",
+        "main",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "td",
+        "th",
+        "tr",
+        "ul",
+    }
+)
+_HTML_SKIP = frozenset({"script", "style", "noscript", "svg", "nav"})
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _HTML_SKIP:
+            self._skip += 1
+            return
+        if tag in _HTML_BLOCKS:
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _HTML_SKIP:
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag in _HTML_BLOCKS:
+            self._parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip == 0:
+            self._parts.append(data)
+
+    def text(self) -> str:
+        lines = [" ".join(line.split()) for line in "".join(self._parts).split("\n")]
+        return "\n".join(line for line in lines if line)
+
+
+def html_text(data: bytes) -> str:
+    """The HTML's visible text, with block boundaries kept as line breaks.
+
+    A lokaleregelgeving regulation page also carries a table of contents and an explanatory-notes section, both of
+    which repeat article headings; they are removed before extraction so they do not duplicate provisions or mix
+    commentary into law.
+    """
+    html = data.decode("utf-8", errors="replace")
+    main = re.search(r"<main\b[^>]*>(.*)</main>", html, flags=re.DOTALL | re.IGNORECASE)
+    body = main.group(1) if main is not None else html
+    body = re.sub(
+        r"<h2>Inhoudsopgave</h2>.*?(?=<section\b[^>]*\bid=\"intitule\")",
+        "",
+        body,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    body = re.sub(r'<section\b[^>]*id="nota-toelichting"[^>]*>.*', "", body, flags=re.DOTALL | re.IGNORECASE)
+    parser = _HtmlText()
+    parser.feed(body)
+    parser.close()
+    return parser.text()
+
+
+def html_pages(data: bytes) -> list[str]:
+    """An HTML page as one extracted-text page, the shape document splitters read."""
+    return [html_text(data)]
+
+
+def _printed_version(source: PdfSource | HtmlSource, pattern: str, texts: list[str]) -> str:
+    matches = [m.group(1) for text in texts for m in re.finditer(pattern, text, re.MULTILINE)]
     if len(matches) != 1:
         raise ValueError(f"{source.url}: version_pattern matched {len(matches)} times, expected exactly once")
     return matches[0]
@@ -363,6 +651,12 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
                 }
             ).encode()
             return Download(data=data, data_extension="pdf", metadata=metadata, data_url=url)
+        case HtmlSource(url=url):
+            data = fetcher.get(url)
+            html = data.decode("utf-8", errors="replace")
+            printed = _printed_version(source, source.version_pattern, [html])
+            metadata = json.dumps({"printed_version": printed}).encode()
+            return Download(data=data, data_extension="html", metadata=metadata, data_url=url)
         case HalJsonApiSource(
             url=url, title=title, publisher=publisher, version_field=version_field, page_size=page_size
         ):
@@ -393,6 +687,26 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
                 {"title": title, "publisher": publisher, "source_version": version, "source_url": url}
             ).encode()
             return Download(data=data, data_extension="csv", metadata=metadata, data_url=url)
+        case ZipCsvDownloadSource(url=url, title=title, publisher=publisher, license=license):
+            data = fetcher.get(url)
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                csv_entries = [name for name in archive.namelist() if name.lower().endswith(".csv")]
+                if not csv_entries:
+                    raise ValueError(f"{url}: ZIP contains no CSV file")
+                info = archive.getinfo(csv_entries[0])
+            version = date(*info.date_time[:3]).isoformat()
+            metadata = json.dumps(
+                {
+                    "title": title,
+                    "publisher": publisher,
+                    "source_version": version,
+                    "source_url": url,
+                    "license": license,
+                    "csv_entry": info.filename,
+                    "fields": list(source.fields),
+                }
+            ).encode()
+            return Download(data=data, data_extension="zip", metadata=metadata, data_url=url)
         case EpOnlineSource(url=url, title=title, publisher=publisher):
             if api_key is None:
                 raise ValueError(f"{url}: this source needs an EP-Online API key, read from settings")
@@ -409,6 +723,7 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
                     "source_url": url,
                     "license": "EP-Online gebruiksvoorwaarden",
                     "bestandsnaam": info.get("bestandsnaam"),
+                    "filter": row_filter(source),
                 }
             ).encode()
             # The envelope's tokenized downloadUrl grants access and is never archived or recorded.
@@ -450,10 +765,35 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
             return Download(
                 data=json.dumps(records).encode(), data_extension="json", metadata=metadata, data_url=data_url
             )
+        case BwbSource(bwb_id=bwb_id, expression=expression):
+            metadata = fetcher.get(manifest_url(bwb_id))
+            latest, states = parse_manifest(metadata)
+            state = select_state(states, latest, expression)
+            data_url = state_url(bwb_id, state)
+            data = fetcher.get(data_url)
+            verify_state(state, data)
+            return Download(data=data, data_extension="xml", metadata=metadata, data_url=data_url)
 
 
 def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
+    """Read title, publisher, description, license and version from a source's metadata, with the row filter its
+    configuration declares."""
+    return replace(_parse_metadata(source, metadata), row_filter=row_filter(source))
+
+
+def _parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
     """Read title, publisher, description, license and version from a source's metadata."""
+    if isinstance(source, BwbSource):
+        latest, states = parse_manifest(metadata)
+        state = select_state(states, latest, source.expression)
+        return SourceMetadata(
+            title=source.title,
+            publisher=source.publisher,
+            description=None,
+            license=BWB_LICENSE,
+            source_version=state.in_force_from,
+            source_url=work_url(source.bwb_id),
+        )
     doc = json.loads(metadata)
     match source:
         case SocrataSource(domain=domain, dataset_id=dataset_id):
@@ -484,13 +824,22 @@ def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
                 source_version=_pdf_version(source, doc),
                 source_url=url,
             )
+        case HtmlSource(url=url, title=title, publisher=publisher):
+            return SourceMetadata(
+                title=title,
+                publisher=publisher,
+                description=None,
+                license=None,
+                source_version=_html_version(source, doc),
+                source_url=url,
+            )
         case HalJsonApiSource():
             return SourceMetadata(
                 title=doc["title"],
                 publisher=doc["publisher"],
                 description=None,
                 license=None,
-                source_version=date.fromisoformat(doc["source_version"]),
+                source_version=date.fromisoformat(str(doc["source_version"])[:10]),
                 source_url=doc["source_url"],
             )
         case CsvDownloadSource():
@@ -499,6 +848,15 @@ def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
                 publisher=doc["publisher"],
                 description=None,
                 license=None,
+                source_version=date.fromisoformat(doc["source_version"]),
+                source_url=doc["source_url"],
+            )
+        case ZipCsvDownloadSource():
+            return SourceMetadata(
+                title=doc["title"],
+                publisher=doc["publisher"],
+                description=None,
+                license=_blank_to_none(doc.get("license")),
                 source_version=date.fromisoformat(doc["source_version"]),
                 source_url=doc["source_url"],
             )
@@ -522,12 +880,22 @@ def parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
             )
 
 
+def _printed_date(printed: str, version_format: str, version_locale: str) -> date:
+    if version_locale == "nl":
+        printed = _DUTCH_MONTH.sub(lambda match: _DUTCH_MONTHS[match.group(1)], printed)
+    return datetime.strptime(printed, version_format).date()
+
+
 def _pdf_version(source: PdfSource, doc: dict[str, str]) -> date:
     if source.version_from == "pdf_mod_date":
         return date.fromisoformat(doc["pdf_mod_date"])
     if source.version_format is None:
         raise ValueError(f"{source.url}: a printed version needs version_format")
-    return datetime.strptime(doc["printed_version"], source.version_format).date()
+    return _printed_date(doc["printed_version"], source.version_format, source.version_locale)
+
+
+def _html_version(source: HtmlSource, doc: dict[str, str]) -> date:
+    return _printed_date(doc["printed_version"], source.version_format, source.version_locale)
 
 
 @dataclass(frozen=True)
@@ -536,19 +904,53 @@ class RawRow:
     geometry: dict[str, object] | None
 
 
-def parse_rows(source: Source, data: bytes) -> list[RawRow]:
+def iter_rows(source: Source, data: bytes) -> Iterator[RawRow]:
     """Split a source's data into rows: properties as the record, and the geometry when the format has one. A PDF
     gives one row per page, with its page number and text, and its marked lines when it declares
-    `strikethrough: marked`."""
+    `strikethrough: marked`; a regulation's state gives one row per article. Rows are yielded one at a time, so a
+    large file is inserted without holding all of them in memory."""
+    if isinstance(source, BwbSource):
+        document = parse_state(data)
+        for article in document.articles:
+            yield RawRow(
+                record={
+                    "article": article.label,
+                    "number": article.number,
+                    "path": article.path,
+                    "heading": article.heading,
+                    "in_force": article.in_force.isoformat() if article.in_force is not None else None,
+                    "ancestors": [
+                        {"label": division.label, "number": division.number, "title": division.title}
+                        for division in article.ancestors
+                    ],
+                    "lids": [{"number": lid.number, "text": lid.text} for lid in article.lids],
+                    "text": article.text,
+                },
+                geometry=None,
+            )
+        return
     if source.format == "pdf":
         texts = pdf_pages(data)
-        if isinstance(source, PdfSource) and source.strikethrough == "marked":
-            marked = pdf_marked_lines(data)
-            return [
-                RawRow(record={"page": n, "text": text, "lines": lines}, geometry=None)
-                for n, (text, lines) in enumerate(zip(texts, marked, strict=True), 1)
-            ]
-        return [RawRow(record={"page": n, "text": text}, geometry=None) for n, text in enumerate(texts, 1)]
+        tables = pdf_tables(data) if isinstance(source, PdfSource) and source.tables == "markdown" else None
+        sections = pdf_sections(data) if isinstance(source, PdfSource) and source.outline == "stored" else None
+        marked = pdf_marked_lines(data) if isinstance(source, PdfSource) and source.strikethrough == "marked" else None
+        for n, text in enumerate(texts, 1):
+            record: dict[str, object] = {"page": n, "text": text}
+            if sections is not None:
+                record["sections"] = sections[n - 1]
+            if tables is not None:
+                page_tables = tables[n - 1]
+                record["tables"] = page_tables
+                if page_tables:
+                    record["text"] = text + "\n\n" + "\n\n".join(page_tables)
+            if marked is not None:
+                record["lines"] = marked[n - 1]
+            yield RawRow(record=record, geometry=None)
+        return
+    if source.format == "html":
+        for n, text in enumerate(html_pages(data), 1):
+            yield RawRow(record={"page": n, "text": text}, geometry=None)
+        return
     if isinstance(source, EpOnlineSource):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             csv_name = next(name for name in archive.namelist() if name.lower().endswith(".csv"))
@@ -557,9 +959,28 @@ def parse_rows(source: Source, data: bytes) -> list[RawRow]:
                 header = next((line for line in lines if line and line[0].strip() == "Registratiedatum"), None)
                 if header is None:
                     raise ValueError(f"{csv_name}: no Registratiedatum header row")
-                return [RawRow(record=dict(zip(header, line, strict=False)), geometry=None) for line in lines]
+                for line in lines:
+                    record = dict(zip(header, line, strict=False))
+                    object_ids = (
+                        record.get("BAGVerblijfsobjectID") or "",
+                        record.get("BAGLigplaatsID") or "",
+                        record.get("BAGStandplaatsID") or "",
+                    )
+                    if source.bag_prefixes and not any(
+                        object_id.startswith(source.bag_prefixes) for object_id in object_ids
+                    ):
+                        continue
+                    yield RawRow(record=record, geometry=None)
+        return
+    if isinstance(source, ZipCsvDownloadSource):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            csv_name = next(name for name in archive.namelist() if name.lower().endswith(".csv"))
+            with archive.open(csv_name) as raw:
+                for row in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8")):
+                    record = {key: row.get(key, "") for key in source.fields} if source.fields else dict(row)
+                    yield RawRow(record=record, geometry=None)
+        return
     if isinstance(source, CsvDownloadSource):
-        rows: list[RawRow] = []
         for row in csv.DictReader(io.StringIO(data.decode("utf-8"))):
             geometry = None
             if source.latitude_field is not None and source.longitude_field is not None:
@@ -567,14 +988,23 @@ def parse_rows(source: Source, data: bytes) -> list[RawRow]:
                 longitude = row.get(source.longitude_field)
                 if latitude and longitude:
                     geometry = {"type": "Point", "coordinates": [float(longitude), float(latitude)]}
-            rows.append(RawRow(record=dict(row), geometry=geometry))
-        return rows
+            yield RawRow(record=dict(row), geometry=geometry)
+        return
     doc = json.loads(data)
     if isinstance(source, HalJsonApiSource):
-        return [
-            RawRow(record={key: value for key, value in row.items() if key != "_links"}, geometry=row.get("geometrie"))
-            for row in doc
-        ]
+        for row in doc:
+            yield RawRow(
+                record={key: value for key, value in row.items() if key != "_links"}, geometry=row.get("geometrie")
+            )
+        return
     if source.format == "geojson":
-        return [RawRow(record=f["properties"], geometry=f["geometry"]) for f in doc["features"]]
-    return [RawRow(record=row, geometry=None) for row in doc]
+        for feature in doc["features"]:
+            yield RawRow(record=feature["properties"], geometry=feature["geometry"])
+        return
+    for row in doc:
+        yield RawRow(record=row, geometry=None)
+
+
+def parse_rows(source: Source, data: bytes) -> list[RawRow]:
+    """A source's rows as a list; `iter_rows` streams the same rows."""
+    return list(iter_rows(source, data))

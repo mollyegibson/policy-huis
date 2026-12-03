@@ -8,13 +8,14 @@ translates them to English and embeds their search entries. Loading comes from t
 
 | Path | Contents |
 |---|---|
-| `config/sources.yaml` | How to fetch each document: PDFs, loaded into `raw_ams_docs.document_pages` one row per page |
+| `config/sources.yaml` | How to fetch each document: national law from the Basiswetten Bestand, one row per article in `raw_ams_docs.bwb_articles`, and PDFs, one row per page in `raw_ams_docs.document_pages` |
 | `config/corpus.yaml` | Corpus membership: each document's type, a description of what it covers, and the rule that splits it |
+| `config/areas.yaml`, `config/sru/`, `config/sources.<area>.yaml`, `config/corpus.<area>.yaml` | A legal area generated from a pinned answer of the national search service, and the archived answer it is generated from; included only when a run names it with `--area` |
 | `config/search.yaml` | How search entries are built and passages translated: the embedding API, model and host, and the translation model |
 | `migrations/` | Alembic migrations (raw SQL) for `raw_ams_docs`, `ams_docs` and the `ams_docs_reader` role |
 | `src/ams_docs_ingest/passages/` | Splitting a document into passages, translation, each passage's summary, its search entries, embedding, and writing a document with its passages and entries in one transaction |
-| `src/ams_docs_ingest/housing_ordinance.py`, `woningbouwplan.py`, `council_document.py` | The rules for each document's layout |
-| `src/ams_docs_ingest/corpus.py`, `cli.py` | Building passages from loaded pages, and the `ams-docs-ingest` command |
+| `src/ams_docs_ingest/housing_ordinance.py`, `woningbouwplan.py`, `council_document.py`, `law.py` | The rules for each document's layout |
+| `src/ams_docs_ingest/corpus.py`, `area.py`, `cli.py` | Building passages from a document's raw rows, generating a legal area's catalogue, and the `ams-docs-ingest` command |
 
 ## Setup
 
@@ -34,6 +35,41 @@ uv run ams-docs-ingest passages                        # split, translate and em
 
 A document whose file is unchanged since its last load is skipped; `passages` replaces each document's passages and
 search entries, and needs `OPENROUTER_API_KEY` and `translation_model` in `config/search.yaml`.
+
+## Law
+
+A `bwb` source is one state of one Dutch national regulation, from the Basiswetten Bestand. The loader reads the
+regulation's manifest, takes the state `expression` names (`latest` for the one in force now, or a dated label such as
+`2024-07-01_0`), and refuses the state unless its bytes hash to the SHA-512 the manifest published. A state is
+immutable, so its hash identifies what was loaded and an unchanged state is skipped.
+
+The Bestand holds national law only, so Amsterdam's own ordinance is not in it. A corpus that needs what a
+regulation said at an earlier date adds a source key naming that state, rather than reloading the regulation's
+current one.
+
+The `law` splitter makes one passage per article, cited as the regulation numbers it: `7:248` for article 248 of book
+7 of the Civil Code, and the plain number elsewhere. The article's book, title, chapter and paragraph are its context,
+because its own heading only repeats its number. Every declared regulation is in `config/corpus.yaml`; widening the
+curated corpus is a change to that file and to `config/sources.yaml`, not to the loader.
+
+## Legal areas
+
+The curated corpus is declared one document at a time, because each is a judgement. A whole legal area is a rule, so
+`config/areas.yaml` declares it instead: the repository's classification, the date to read, and the kinds and subjects
+to leave out (amendments, committees and mandates, subsidy decisions, and other domains' instruments). Each run
+archives the search service's answer under `config/sru/`, then generates `config/sources.<area>.yaml` and
+`config/corpus.<area>.yaml` from it:
+
+```sh
+uv run ams-docs-ingest fetch-area wonen          # archive the search service's answer, after changing the area or date
+uv run ams-docs-ingest build-area wonen          # regenerate the two config files from that snapshot
+uv run ams-docs-ingest build-area wonen --check  # fail if the generated files no longer match the snapshot
+uv run ams-docs-ingest ingest --area wonen       # include the area; without --area the curated corpus is what loads
+```
+
+The generated files are not part of the default catalogue. The docs server puts every loaded document in its tool
+descriptions, so a whole area is included only when a run asks for it, and its passages are translated and embedded
+only for the documents that run names.
 
 ## Translation
 

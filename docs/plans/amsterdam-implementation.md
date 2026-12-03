@@ -43,14 +43,17 @@ amsterdam/
       .env.example
       pyproject.toml                       # package ams-docs-ingest
       alembic.ini
-      config/{sources.yaml,corpus.yaml,search.yaml}
+      config/{sources.yaml,corpus.yaml,search.yaml,areas.yaml}
+      config/sru/{<area>/<date>/manifest.json,<area>/<date>/page-<start>.xml}
+      config/{sources.<area>.yaml,corpus.<area>.yaml}
       migrations/env.py
       migrations/script.py.mako
       migrations/versions/0001_raw_ams_docs_and_ams_docs_schemas_and_the_.py
-      src/ams_docs_ingest/{__init__.py,cli.py,settings.py,corpus.py}
+      migrations/versions/0002_bwb_articles_raw_table_for_national_law.py
+      src/ams_docs_ingest/{__init__.py,cli.py,settings.py,corpus.py,area.py}
       src/ams_docs_ingest/passages/{outline.py,translate.py,search_entries.py,store.py,embed.py,summary.py}
-      src/ams_docs_ingest/{housing_ordinance.py,woningbouwplan.py,council_document.py}
-      tests/{conftest.py,fixtures.py,test_corpus.py,test_outline.py,test_translate.py,test_search_entries.py,test_embed.py}
+      src/ams_docs_ingest/{housing_ordinance.py,law.py,woningbouwplan.py,council_document.py}
+      tests/{conftest.py,fixtures.py,test_corpus.py,test_law.py,test_area.py,test_outline.py,test_translate.py,test_search_entries.py,test_embed.py}
   mcp-servers/
     data/                                 # TypeScript, reads ams_data
       .env.example
@@ -88,7 +91,8 @@ Direct counterpart of `san-francisco/ingest/data/`, renamed.
 
 Access method, format, license, update frequency and size were checked at the publisher on 2026-11-17 and 2026-11-18.
 Four sources are confirmed and configured in `amsterdam/ingest/data/config/sources.yaml`: raw tables for the first two
-in migration `0002`, for EP-Online in `0003`, and for CBS in `0004`.
+in migration `0002`, for EP-Online in `0003`, and for CBS in `0004`; migration `0005` adds the load manifest's
+`row_filter` column that records each source's city filter.
 
 | Source | Publisher | Access | Format | License | Verified |
 |---|---|---|---|---|---|
@@ -96,22 +100,40 @@ in migration `0002`, for EP-Online in `0003`, and for CBS in `0004`.
 | Inside Airbnb Amsterdam | Inside Airbnb | bulk download, `data.insideairbnb.com/the-netherlands/north-holland/amsterdam/<date>/data/listings.csv.gz` | gzipped CSV; per-listing rows with latitude/longitude | CC-BY 4.0 | Live; the 2026-09-16 snapshot is pinned in `sources.yaml`. The bucket path changed from `the-amsterdam` to `the-netherlands`, which the old URL now refuses |
 | EP-Online energielabels | RVO | Public REST API, `public.ep-online.nl/api/v5/Mutatiebestand/DownloadInfo?fileType=csv&xmlVersion=4`, with an API key in the `Authorization` header (requested once at `epbdwebservices.rvo.nl`; expires after a year of disuse) | ZIP of one semicolon-CSV: every currently valid label in the Netherlands (6.3M rows), with postcode, BAG IDs, `Energieklasse`, `EnergieIndex`, bouwjaar and surface area; refreshed on the first of each month | Geen open licentie; the EP-Online webservicevoorwaarden govern | Key verified against the live API on 2026-11-17: the envelope named `v20261101_v4_csv.zip` and the download worked. The key is a secret, read from `EP_ONLINE_API_KEY` in this project's `.env`, never from a config file or the manifest. The monthly file is a full register snapshot despite the "Mutatiebestand" name; the `Totaalbestand` endpoints answer 404 on the public API. |
 | CBS StatLine, Kerncijfers wijken en buurten 2025 | Centraal Bureau voor de Statistiek | OData: catalogue `opendata.cbs.nl/ODataCatalog/Tables`, rows from the uncapped feed `opendata.cbs.nl/ODataFeed/OData/86165NED/TypedDataSet`, names from the table's own `WijkenEnBuurten` dimension | JSON; one row per region with the housing figures (stock, tenure, WOZ, dwelling type, build period, vacancy, gas, district heating, solar) | CC BY 4.0 | Live on 2026-11-18: table `86165NED` is the current edition whose housing block is published. The standard `ODataApi` service caps a response at 10,000 cells, the feed does not; paths are case-sensitive. The Amsterdam subset (`GM0363`/`WK0363`/`BU0363`) is 628 rows, 2.4 MB, in one response with no `nextLink`. CBS assigns each annual edition its own table identifier, so a new edition is a new table and version together. |
+| BAG verblijfsobjecten | Gemeente Amsterdam (Datateam Basis- en Kernregistraties) | Bulk export, `api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip`, public | ZIP of one CSV; 585,698 verblijfsobjecten with identificatie, volgnummer, buurt id, status, hoofdadres id and other BAG fields | CC0 1.0 (BAG base registration) | Live on 2026-12-02: the 14.4 MB ZIP unpacks to 144.5 MB CSV. Only the columns needed to join an energy-label address to its neighborhood are loaded, declared in config and recorded in the manifest; the full ZIP is archived. |
 
-Documents, also verified: the consolidated Huisvestingsverordening Amsterdam 2024 is `CVDR706038` on
-lokaleregelgeving.overheid.nl (HTML, last modified 2026-01-01); the gmb-2023-* and gmb-2024-* besluiten PDFs on
-zoek.officielebekendmakingen.nl download directly; the Woningbouwplan 2022-2028 PDF (Gemeente Amsterdam, 2023) and its
-2025 jaarrapportage are on assets.amsterdam.nl. These join the documents corpus via the documents pipeline, not
-`sources.yaml`.
+Documents: the consolidated Huisvestingsverordening Amsterdam 2024 is `CVDR706038` on lokaleregelgeving.overheid.nl
+(HTML, `DCTERMS.modified` version, `kind: html`, loaded as `document_pages` and split as a law by article). The gmb-*
+besluiten PDFs on zoek.officielebekendmakingen.nl download directly. The Woningbouwplan 2022-2028 PDF (Gemeente
+Amsterdam, 31 January 2023) and its 2025 jaarrapportage (17 February 2026) are published on openresearch.amsterdam;
+both are loaded into `ams-docs` as reports, with their printed Dutch dates as versions and their own PDF bookmarks as
+page sections. These join the documents corpus via the documents pipeline, not `sources.yaml`.
 
-Deferred until needed, with the reason: BAG (national, needs its own source kind and an Amsterdam filter — add when a
-question requires it), the dedicated CBS housing cube `86079NED` (city-level only, five dimension sets to look up;
-the Kerncijfers table already carries tenure and type per wijk and buurt), Klimaateffectatlas (Geopackage/Geotiff bulk
-files, CC-BY 4.0, no API), Open Raadsinformatie (the classic API shuts down 2026-11-01; OpenBesluitvorming is the
-successor and needs its own check).
+Deferred until needed, with the reason: the rest of BAG beyond the minimal verblijfsobject neighborhood mapping
+(panden, nummeraanduidingen and the full attribute set — the Amsterdam bulk export is used for the slice that fits;
+full BAG is too large for the 1 GB cap), the dedicated CBS housing cube `86079NED` (city-level only, five dimension
+sets to look up; the Kerncijfers table already carries tenure and type per wijk and buurt), Klimaateffectatlas
+(Geopackage/Geotiff bulk files, CC-BY 4.0, no API), Open Raadsinformatie (the classic API shuts down 2026-11-01;
+OpenBesluitvorming is the successor and needs its own check).
 
-One operational note on the EP-Online load: the monthly file holds 6.3M rows and the load pipeline materializes the
-parsed rows in memory, so ingesting it wants a machine with ample RAM; a streaming refactor of `load.py` is the
-follow-up if that becomes a constraint.
+The EP-Online register is national, so the source declares a row filter: `bag_prefixes: ["0363", "0457"]` keeps only
+Amsterdam's and Weesp's addresses, whether a dwelling unit, a berth or a stand, while the downloaded ZIP is archived
+whole. The 2026-12 file (240 MB, 6,273,325 rows) loaded into the `ams-data` Neon project gave 401,008 rows and
+393,709 addresses (400,445 dwelling units, 562 berths and 1 stand): `raw_ams_data.ep_online_energielabels` measures
+539 MB with its index and `ams_data.energy_labels` 59 MB, and the whole database 653 MB, leaving about 0.35 GB under
+the 1 GB cap. A local dry run of the same file measured 618 MB with the other sources empty. The file is a full
+snapshot of the current register, so the source also declares `retention: latest`: a load replaces the previous
+load's rows in `raw_ams_data.ep_online_energielabels`, while the manifest keeps the load history and object storage
+keeps every archived file. A load whose filter keeps no rows fails and leaves the previous load in place. Rows are streamed and
+inserted in batches of 10,000, and the load manifest's `row_filter` column records the rule that was applied. At
+240 MB per monthly file, Neon's 5 GB per-project object storage holds about 20 months of archives, so a retention
+rule for the archived files is needed before then.
+
+The BAG verblijfsobjecten Amsterdam bulk export is a 14.4 MB ZIP (144.5 MB CSV, 585,698 rows). Loaded to `ams-data`
+Neon with only the declared neighborhood-join columns (`Identificatie`, `Volgnummer`, `Ligtinbuurtid`,
+`Statusomschrijving`, `Heefthoofdadresid`), it measures 161 MB raw and 75 MB modelled; the full ZIP is archived whole,
+and the column projection is recorded in the manifest's `row_filter`. The database is 890 MB, leaving roughly 110 MB
+under the 1 GB cap. Full BAG rows (all 41 columns, geometry as EWKT) measured 396 MB for VBO alone and do not fit.
 
 ### Source types in `shared/ingest`
 
@@ -122,14 +144,19 @@ Added additively alongside Socrata/ArcGIS/PDF, each with tests using synthetic r
 - `kind: csv_download` — a CSV (gzip detected by extension), version parsed from the URL by a regex, optional
   latitude/longitude fields building point geometries. Added; used by Inside Airbnb.
 - `kind: ep_online` — RVO's EP-Online public API: the `DownloadInfo` envelope, then the tokenized ZIP download; the
-  key comes from settings, the version from the envelope's `bestandsnaam`. Added; used by the energielabels source.
+  key comes from settings, the version from the envelope's `bestandsnaam`. `bag_prefixes` narrows the national
+  register to the city's BAG municipality codes at load, and `retention: latest` makes each snapshot replace the
+  previous load's rows. Added; used by the energielabels source.
 - `kind: cbs_odata` — a table on CBS's StatLine OData service: a service, a table identifier, an entity set (the
   rows, or a dimension for its names), a `$filter` narrowing the national table to the city, and an explicit
   `version`, since CBS gives each annual edition its own table. Reads the uncapped feed and follows
   `odata.nextLink`. Added; used by `cbs_kerncijfers` and `cbs_region_names`.
+- `kind: bwb` — one state of one Dutch national regulation from the Basiswetten Bestand: the regulation's manifest is
+  read for its states and each state's SHA-512, the state `expression` names (`latest`, or a dated label) is
+  downloaded and its hash verified before it is accepted, and its articles become the rows. Added; used by the
+  documents corpus.
 
-Still to add when their sources are taken up: a BAG kind, a CAS bulk-file kind, and `law_xml` for the documents
-corpus later.
+Still to add when their sources are taken up: a BAG panden/ligplaatsen/standplaatsen kind and a CAS bulk-file kind.
 
 Existing source types and the load manifest's columns did not change. A test in `shared/ingest` fails if shared code
 names a city.
@@ -201,6 +228,20 @@ Counterpart of `san-francisco/ingest/documents/`, with a translation step and a 
 
 ### Corpus candidates
 
+The corpus has two halves. National law comes from the Basiswetten Bestand, which has no municipal law; the city's
+own ordinance is a PDF source. The national set declared now is the framework the ordinance implements and the
+housing law around it: the Huisvestingswet, the Woningwet, the Wet versterking regie volkshuisvesting, the Civil
+Code's tenancy book, the rent-price Acts, orders and regulations, the affordable-rent and good-landlordship Acts,
+the fixed-term and vacancy Acts, the rent-allowance Act and order, and the short-term-let registration order.
+
+The wider *Wonen, onroerend goed, bouwrecht* legal area is generated rather than typed. `config/areas.yaml` declares
+the rule — the repository's classification, the date to read, and the kinds and subjects to leave out — and the
+search service's answer is archived under `config/sru/`, then `config/sources.<area>.yaml` and
+`config/corpus.<area>.yaml` are built from it (`fetch-area`, `build-area`). The generated catalogue is gated: a run
+includes it only when it names the area with `--area`, because the docs server puts every loaded document into its
+tool descriptions, and translating and embedding a whole area is a separate, deliberate cost. The snapshot keeps the
+generated files reproducible, and `build-area --check` fails when they drift from it.
+
 | Document | Publisher | Type | Notes |
 |---|---|---|---|
 | Huisvestingsverordening Amsterdam 2024 | Gemeente Amsterdam | law | Amsterdam's housing ordinance; the first rule-plus-data pair's legal text |
@@ -213,7 +254,10 @@ Corpus membership, each document's type, description and splitter live in `confi
 
 ### Schema
 
-`raw_ams_docs`, `ams_docs`, `ams_docs_reader`; same `load_manifest` and `document_pages`. `ams_docs.documents` gains language fields; `ams_docs.passages` gains `text_nl`, `text_en` and `translation_model`; `search_entries` keeps its shape and stores the embedding model and host.
+`raw_ams_docs`, `ams_docs`, `ams_docs_reader`; same `load_manifest` and `document_pages`, plus `bwb_articles` for a
+regulation's articles (one row per article, with its number, divisions in context and text). `ams_docs.documents`
+gains language fields; `ams_docs.passages` gains `text_nl`, `text_en` and `translation_model`; `search_entries`
+keeps its shape and stores the embedding model and host.
 
 ### Pipeline modules
 
@@ -222,7 +266,9 @@ Corpus membership, each document's type, description and splitter live in `confi
 | `passages/outline.py` | Dutch article structure (`artikel`, `lid`, `a`, `b`, `1`, `i`), not SF's `((a),(1),(A),(i))` stack |
 | `passages/translate.py` | Translate `text_nl` to `text_en` once, in batch; store the model id; label |
 | `documents/housing_ordinance.py` | Split the housing ordinance by article |
-| `documents/woningbouwplan.py` | Split the construction plan by its own headings |
+| `documents/law.py` | One passage per article of a national regulation, cited as the regulation numbers it (`7:248`), with its divisions as context |
+| `area.py` | Generate a legal area's source and corpus files from a pinned search-service snapshot, and add it to a run only when the run names it |
+| `documents/woningbouwplan.py` | One passage per page, under the section the PDF's own bookmarks name (stored by `PdfSource.outline`) |
 | `documents/council_document.py` | Split council documents by headings and page |
 | `passages/search_entries.py` | Same `own`/`subtree`/`outline` logic over the translated text |
 | `passages/embed.py` | Reuse the pinned-host OpenRouter embedder |
@@ -233,11 +279,11 @@ Corpus membership, each document's type, description and splitter live in `confi
 - **Translation at load time**, once per passage; no translation runs per question. Both texts are stored; citations quote the Dutch original; answers read the English translation with the original alongside; translations are labeled.
 - **Translation model** is spike S3: model, license, and whether to embed the Dutch original or the English translation. Store both and record the model id.
 - **Search**: vector search first; an optional identifier search over the Dutch original with the `simple` (unstemmed) configuration for exact terms such as `artikel 7:248`; keyword search over the English translation only if the Dutch spike keeps it.
-- **PDF tables**: spike S6 chooses the extractor for table-heavy Dutch PDFs.
+- **PDF tables (S6, tested on the Woningbouwplan)**: `PdfSource.tables: "markdown"` in `shared/ingest` extracts tables with `pdfplumber` and appends them to page text as markdown (also stored as `record.tables`). On the Woningbouwplan the extractor splits one table across overlapping tables and loses columns, so the loaded reports keep `tables: ignored` and rely on the page text, which preserves each row's figures. Enable markdown tables only after checking the specific document; treat an ambiguous table as reviewed manual extraction.
 
 ### Tests
 
-`test_translate.py` (both texts stored, model id recorded, a failure leaves the stored document unchanged), `test_outline.py` (Dutch article nesting), `test_corpus.py` (every corpus entry is a source; descriptions hold no digits), `test_embed.py` (pinned host, unusable vectors refused), against the pgvector PostGIS container.
+`test_translate.py` (both texts stored, model id recorded, a failure leaves the stored document unchanged), `test_outline.py` (Dutch article nesting), `test_corpus.py` (every corpus entry is a source; descriptions hold no digits), `test_area.py` (the snapshot's pages hash to its manifest, exclusions keep only what the rule keeps, generated keys are unique and reserved, and `build-area --check` notices drift), `test_embed.py` (pinned host, unusable vectors refused), against the pgvector PostGIS container.
 
 ## 4. Docs server: `amsterdam/mcp-servers/documents/`
 
@@ -265,15 +311,15 @@ Copy of `sf-docs` with Dutch tools and citations.
 |---|---|---|
 | M0a. Confirm the Amsterdam source list — **done** | Amsterdam, audience and language settled | Sources for `sources.yaml` |
 | M0b. Check each source's access, license, format and size — **done** | M0a | `sources.yaml` |
-| M1. Add shared source types — **done** for `hal_json_api`, `csv_download`, `ep_online` and `cbs_odata` | M0b | BAG/CAS loaders still to add when those sources are taken up |
+| M1. Add shared source types — **done** for `hal_json_api`, `csv_download`, `zip_csv_download`, `ep_online` and `cbs_odata` | M0b | A CAS bulk-file kind still to add when that source is taken up |
 | M2. `amsterdam/ingest/data/` skeleton, migration 0001 and raw tables for the confirmed sources in migration 0002 — **done** | M1 | `raw_ams_data`, `ams_data`, `ams_data_reader`, one raw table per source |
-| M3. Load Amsterdam end to end — **done**: the `ams-data` Neon project is provisioned, migrations 0001–0004 applied, `nieuwbouwplannen` (1,048 rows) and `inside_airbnb_listings` (10,612 records) loaded and archived, `cbs_kerncijfers` (628 rows) and `cbs_region_names` (628 rows) loaded, and `dbt build` passes (49 pass, 1 designed warn on six projects whose published tenure parts do not sum to their total). EP-Online still waits for plan storage. The pinned 2026-09-16 scrape's "17,090 rows" was a physical-line count; its real record count is 10,612, the difference being newlines inside quoted description fields | M2 | `ams_data` schema filled |
-| M4. `ams-data` server, tools, registration — **done**: eight tools are published; those over the loaded schema answer, `housing_stock` included, and the energy-label tools report the register as not yet loaded. The server boots with the `ams_data_reader` connection string and is registered on port 8083 | M3 | Dutch data answers |
+| M3. Load Amsterdam end to end — **done**: the `ams-data` Neon project is provisioned, migrations 0001–0006 applied, `nieuwbouwplannen` (1,048 rows), `inside_airbnb_listings` (10,612 records), `cbs_kerncijfers` (628 rows), `cbs_region_names` (628 rows), EP-Online (401,008 rows, 2026-12 file) and BAG `verblijfsobjecten` (585,698 rows, 5 declared columns, 2026-12-02 export) loaded and archived, and `dbt build` passes (54 pass, 1 designed warn on six projects whose published tenure parts do not sum to their total). The database measures 890 MB. The pinned 2026-09-16 scrape's "17,090 rows" was a physical-line count; its real record count is 10,612, the difference being newlines inside quoted description fields | M2 | `ams_data` schema filled |
+| M4. `ams-data` server, tools, registration — **done**: eight tools are published, with the energy-label tools answering from the December register. The `dataset_info` keys are read when the server starts, so the running server needs a restart to offer `ep_online_energielabels` there. The server boots with the `ams_data_reader` connection string and is registered on port 8083 | M3 | Dutch data answers |
 | M5. Spike S3 (translation) and S4 Dutch run | M0a | Translation model, embedding decision |
 | M6. `amsterdam/ingest/documents/` and `ams-docs` | M5 | Dutch law answers |
 | M7. Amsterdam and cross-city question set; evaluation | M4, M6 | Measured Dutch answers |
 
-S3 is the critical path for documents; S6 is a risk for table-heavy Dutch PDFs.
+S3 is the critical path for documents and is implemented; S6's pdfplumber tables were tested on the Woningbouwplan and rejected for these reports, which load as page text under their bookmarks.
 
 ## 7. Draft questions
 
@@ -300,16 +346,17 @@ Declines: causation; individual legal advice (refer to the Huurcommissie); unit-
 
 1. **Audience and language** — settled as policy makers and residents, with English answers and Dutch citations; the source list and question set must serve both audiences.
 2. **Translation quality and review** — no Dutch-speaking reviewer confirmed; machine translation of legal text is a correctness risk.
-3. **S3/S4/S6 open** — documents work is blocked until translation and embedding are decided.
-4. **National data size** — BAG and EP-Online may exceed one 1 GB Neon project; filter at download and measure before loading. CBS measured small: the Amsterdam subset of Kerncijfers is 628 rows and 2.4 MB.
+3. **S4/S6** — translation is implemented (S3 default set); the Dutch embedding choice still needs validation, and pdfplumber tables were rejected for the Woningbouwplan, so table-heavy documents need a document-specific check before they load.
+4. **National data size** — EP-Online holds 401,008 Amsterdam rows from the 6,273,325-row national file: 539 MB raw and 59 MB modelled. BAG `verblijfsobjecten` from the Amsterdam bulk export is loaded with five declared columns (585,698 rows, 161 MB raw, 75 MB modelled). The whole `ams-data` database is 890 MB, leaving ~110 MB headroom under the 1 GB cap while both snapshots keep only their latest load. Full BAG VBO rows (41 columns, EWKT geometry) measured 396 MB and do not fit. CBS measured small: the Amsterdam subset of Kerncijfers is 628 rows and 2.4 MB.
 5. **Source access** — the EP-Online key expires after a year of disuse and was shared in conversation, so it should be rotated once the register loads are routine; Inside Airbnb terms, Open Raadsinformatie reuse terms, and Amsterdam portal datasets need checking.
 6. **Tool count** — both cities' tools appear on every question; the evaluation must check the model still picks the right one.
 7. **Jurisdiction semantics** — with one city, decide whether `jurisdiction` means Amsterdam, a district or a neighborhood, and keep it optional.
+8. **BWB manifest mismatches** — five `wonen` BWB regulations (`besluit_huurprijswijziging_gesubsidieerde_onzelfstandige_woonruimte`, `besluit_wijziging_huurprijzen_woonwagens`, `wet_doorstroming_huurmarkt_2015`, `wet_kraken_en_leegstand`, `wet_verduidelijking_voorschriften_woonboten`) currently download bytes whose SHA-512 does not match the BWB manifest; the loader refuses them. Do not bypass verification; resolve upstream or by a provenance-preserving source update.
 
 ## 10. Open questions
 
 1. Who contacts TNO or SURF about GPT-NL, and who reviews translations?
 2. Which Amsterdam portal datasets are open and machine-readable?
-3. Do BAG and EP-Online for Amsterdam fit one 1 GB Neon project?
+3. Does BAG for Amsterdam fit one 1 GB Neon project? EP-Online and a minimal BAG `verblijfsobjecten` neighborhood-join slice (5 declared columns) fit together at 890 MB. Full BAG rows do not.
 4. What does `jurisdiction` mean for a single-city deployment?
 5. CBS reports housing at wijk and buurt only, with no stadsdeel, so district-level stock questions stay with the planned-housing tool until a gebied boundary source is taken up.

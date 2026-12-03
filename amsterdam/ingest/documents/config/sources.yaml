@@ -1,9 +1,178 @@
-# Documents loaded into raw_ams_docs.document_pages, one row per page of text. Each key is the document's ID in the
-# corpus. The fields are those of the pdf source type in shared/ingest: title and publisher as printed in the
-# document, and its version as the date printed in it, matched exactly once by version_pattern.
+# Documents loaded into raw_ams_docs, one row per article of a regulation or one row per page of a PDF. Each key is
+# the document's ID in the corpus.
 #
-# Candidates from docs/plans/amsterdam-implementation.md: the Huisvestingsverordening Amsterdam 2024, the
-# Woningbouwplan, Wonen in Amsterdam reports, council documents and Huurcommissie guidance. Each needs its access
-# method, format, license and size checked before it is declared here.
+# `bwb`: national law from the Basiswetten Bestand, the repository's collection of every Dutch national regulation in
+# XML. `bwb_id` is the regulation's identifier; `expression: latest` loads the state in force now, and its hash is
+# verified against the regulation's manifest before it is accepted. The Bestand holds no municipal law, so
+# Amsterdam's own ordinance is not here. Title, publisher and in-force date are the repository's records for the
+# state in force, read from its search service. To ask what a regulation said at an earlier date, add a key naming
+# that state, such as `rent_law_before_2024` with `expression: 2024-06-30_0`.
+#
+# `pdf`: a document as printed, with its title and publisher as printed and its version as the date printed in it,
+# matched exactly once by version_pattern.
 
-{}
+# The national framework Amsterdam's ordinance implements.
+huisvestingswet_2014:
+  kind: bwb
+  bwb_id: BWBR0035303
+  title: Huisvestingswet 2014
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+woningwet:
+  kind: bwb
+  bwb_id: BWBR0005181
+  title: Woningwet
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+wet_versterking_regie_volkshuisvesting:
+  kind: bwb
+  bwb_id: BWBR0052753
+  title: Wet versterking regie volkshuisvesting
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+
+# Rent: the tenancy itself, the points system and what a landlord may charge.
+burgerlijk_wetboek_boek_7:
+  kind: bwb
+  bwb_id: BWBR0005290
+  title: Burgerlijk Wetboek Boek 7
+  publisher: Veiligheid en Justitie
+  raw_table: bwb_articles
+  format: xml
+uitvoeringswet_huurprijzen_woonruimte:
+  kind: bwb
+  bwb_id: BWBR0014315
+  title: Uitvoeringswet huurprijzen woonruimte
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+besluit_huurprijzen_woonruimte:
+  kind: bwb
+  bwb_id: BWBR0003237
+  title: Besluit huurprijzen woonruimte
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+uitvoeringsregeling_huurprijzen_woonruimte:
+  kind: bwb
+  bwb_id: BWBR0015386
+  title: Uitvoeringsregeling huurprijzen woonruimte
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+wet_betaalbare_huur:
+  kind: bwb
+  bwb_id: BWBR0049889
+  title: Wet betaalbare huur
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+besluit_betaalbare_huur:
+  kind: bwb
+  bwb_id: BWBR0049892
+  title: Besluit betaalbare huur
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+wet_maximering_huurprijsverhogingen:
+  kind: bwb
+  bwb_id: BWBR0045063
+  title: Wet maximering huurprijsverhogingen geliberaliseerde huurovereenkomsten
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+
+# What a landlord owes a tenant, and when a tenancy can end.
+wet_goed_verhuurderschap:
+  kind: bwb
+  bwb_id: BWBR0048028
+  title: Wet goed verhuurderschap
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+besluit_goed_verhuurderschap:
+  kind: bwb
+  bwb_id: BWBR0048259
+  title: Besluit goed verhuurderschap
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+wet_vaste_huurcontracten:
+  kind: bwb
+  bwb_id: BWBR0049266
+  title: Wet vaste huurcontracten
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+leegstandwet:
+  kind: bwb
+  bwb_id: BWBR0003403
+  title: Leegstandwet
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+
+# Housing allowance.
+wet_op_de_huurtoeslag:
+  kind: bwb
+  bwb_id: BWBR0008659
+  title: Wet op de huurtoeslag
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+besluit_op_de_huurtoeslag:
+  kind: bwb
+  bwb_id: BWBR0008763
+  title: Besluit op de huurtoeslag
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+
+# Registering a short-term let, which Amsterdam requires of hosts.
+besluit_registratie_toeristische_verhuur:
+  kind: bwb
+  bwb_id: BWBR0044586
+  title: Besluit registratie toeristische verhuur van woonruimte
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+
+# Amsterdam's own housing construction programme, as the Gemeente publishes it. The PDF's bookmarks are stored so a
+# passage can name the section a page belongs to, and the printed date is Dutch.
+woningbouwplan_2022_2028:
+  kind: pdf
+  url: https://openresearch.amsterdam/image/2023/2/13/woningbouwplan_2022_2028.pdf
+  title: Woningbouwplan 2022-2028
+  publisher: Gemeente Amsterdam
+  version_pattern: '^(\d{1,2} [a-z]+ \d{4}) vastgesteld in het College'
+  version_format: '%d %B %Y'
+  version_locale: nl
+  format: pdf
+  raw_table: document_pages
+  outline: stored
+
+woningbouwplan_jaarrapportage_2025:
+  kind: pdf
+  url: https://openresearch.amsterdam/image/2026/4/13/jaarrapportage_2025_woningbouwplan_2022_2028-319510939.pdf
+  title: Woningbouwplan 2022-2028 - Jaarrapportage 2025
+  publisher: Gemeente Amsterdam
+  version_pattern: '^(\d{1,2} [a-z]+ \d{4}) vastgesteld in\s*$'
+  version_format: '%d %B %Y'
+  version_locale: nl
+  format: pdf
+  raw_table: document_pages
+  outline: stored
+
+# Amsterdam's housing ordinance, consolidated on lokaleregelgeving.overheid.nl.
+huisvestingsverordening_amsterdam_2024:
+  kind: html
+  url: https://lokaleregelgeving.overheid.nl/CVDR706038
+  title: Huisvestingsverordening Amsterdam 2024
+  publisher: Gemeente Amsterdam
+  version_pattern: 'name="DCTERMS.modified"[^>]*content="(\d{4}-\d{2}-\d{2})"'
+  version_format: '%Y-%m-%d'
+  format: html
+  raw_table: document_pages

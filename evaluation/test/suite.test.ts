@@ -94,8 +94,8 @@ describe("assertionsFor", () => {
       ["javascript", "citationIdsExact", expect.any(Function)],
       ["javascript", "citesFigures", expect.any(Function)],
       ["javascript", "calledExpectedTool", expect.any(Function)],
-      ["contains", "citedExpectedDocuments", "[sf_docs.rent_ordinance@"],
-      ["not-contains", "notCitedDocuments", "[sf_docs.bla_affordable_housing@"],
+      ["javascript", "citedExpectedDocuments", expect.any(Function)],
+      ["javascript", "notCitedDocuments", expect.any(Function)],
       ["javascript", "expectedFacts", expect.any(Function)]
     ])
   })

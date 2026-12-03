@@ -21,6 +21,20 @@ describe("Citation", () => {
     expect(decode(citation).citationId).toBe(citation.citationId)
   })
 
+  it("decodes a national law citation whose article is cited with its book", () => {
+    const law = decode({
+      ...citation,
+      citationId: "ams_docs.burgerlijk_wetboek_boek_7@2026-10-08#7:248",
+      sourceId: "ams_docs.burgerlijk_wetboek_boek_7@2026-10-08",
+      title: "Burgerlijk Wetboek Boek 7",
+      publisher: "Veiligheid en Justitie",
+      sourceUrl: "https://repository.officiele-overheidspublicaties.nl/bwb/BWBR0005290",
+      version: "2026-10-08",
+      locator: "artikel 7:248"
+    })
+    expect(law.citationId).toBe("ams_docs.burgerlijk_wetboek_boek_7@2026-10-08#7:248")
+  })
+
   it("rejects a sourceId without a namespace", () => {
     expect(() => decode({ ...citation, sourceId: "rent_ordinance@2026-06-29" })).toThrow(/a source ID/)
   })

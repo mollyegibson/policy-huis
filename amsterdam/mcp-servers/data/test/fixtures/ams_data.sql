@@ -16,7 +16,11 @@ INSERT INTO ams_data.datasets VALUES
     ('inside_airbnb_listings', 'Inside Airbnb Amsterdam listings', 'Inside Airbnb',
      'https://data.insideairbnb.com', 'CC-BY', '2026-09-16', 'One day''s scrape.'),
     ('cbs_kerncijfers', 'Kerncijfers wijken en buurten 2025', 'Centraal Bureau voor de Statistiek',
-     'https://opendata.cbs.nl/ODataApi/OData/86165NED', 'CC BY 4.0', '2025-01-01', NULL);
+     'https://opendata.cbs.nl/ODataApi/OData/86165NED', 'CC BY 4.0', '2025-01-01', NULL),
+    ('bag_verblijfsobjecten', 'BAG verblijfsobjecten', 'Gemeente Amsterdam',
+     'https://api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip', 'CC0 1.0', '2026-12-02', NULL),
+    ('gebieden_buurten', 'Amsterdam buurten', 'Gemeente Amsterdam',
+     'https://api.data.amsterdam.nl/v1/gebieden/buurten/', NULL, '2026-12-02', NULL);
 
 CREATE TABLE ams_data.districts (district_code text PRIMARY KEY, name text NOT NULL);
 INSERT INTO ams_data.districts VALUES
@@ -25,6 +29,25 @@ INSERT INTO ams_data.districts VALUES
 CREATE TABLE ams_data.neighborhoods (neighborhood_code text PRIMARY KEY, name text NOT NULL, district_code text NOT NULL);
 INSERT INTO ams_data.neighborhoods VALUES
     ('A01', 'Centrum-West', 'A'), ('KP', 'Zuidas', 'K'), ('N2', 'Nieuwendammerdijk', 'N'), ('S1', 'Weesp', 'S');
+
+CREATE TABLE ams_data.buurten (
+    buurt_id text PRIMARY KEY, code text NOT NULL, name text NOT NULL, wijk_id text, source_version date NOT NULL, load_id uuid
+);
+INSERT INTO ams_data.buurten VALUES
+    ('03630980000001', 'A01', 'Centrum-West', '03630970000001', '2026-12-02', NULL),
+    ('03630980000002', 'K01', 'Zuidas-Noord', '03630970000002', '2026-12-02', NULL),
+    ('03630980000003', 'S01', 'Weesp-Binnenstad', '03630970000003', '2026-12-02', NULL);
+
+CREATE TABLE ams_data.bag_verblijfsobjecten (
+    bag_verblijfsobject_id text PRIMARY KEY, volgnummer integer, buurt_id text, status text, hoofdadres_id text,
+    source_version date NOT NULL, load_id uuid
+);
+INSERT INTO ams_data.bag_verblijfsobjecten VALUES
+    ('0363010000721378', 1, '03630980000001', 'Verblijfsobject in gebruik', '0363200000000001', '2026-12-02', NULL),
+    ('0363010000990001', 1, '03630980000001', 'Verblijfsobject in gebruik', '0363200000000002', '2026-12-02', NULL),
+    ('0457100000012345', 1, '03630980000003', 'Verblijfsobject in gebruik', '0457200000000001', '2026-12-02', NULL),
+    ('0363010000555555', 1, '03630980000002', 'Verblijfsobject in gebruik', '0363200000000003', '2026-12-02', NULL),
+    ('0363010000666666', 1, NULL, 'Verblijfsobject in gebruik', '0363200000000004', '2026-12-02', NULL);
 
 CREATE TABLE ams_data.planned_housing (
     project_id text PRIMARY KEY, name text NOT NULL, district_code text, stadsdeel text,
@@ -52,22 +75,22 @@ INSERT INTO ams_data.planned_housing VALUES
      '2026-07-01', NULL, NULL);
 
 CREATE TABLE ams_data.energy_labels (
-    bag_prefix text NOT NULL, bag_verblijfsobject_id text NOT NULL, postcode text NOT NULL, house_number integer NOT NULL,
-    house_letter text, house_number_suffix text, registered_on date NOT NULL, recorded_on date, valid_until date,
-    build_year integer, build_year_band text, label text NOT NULL, label_class text NOT NULL, surface numeric,
-    source_version date NOT NULL, load_id uuid
+    bag_prefix text NOT NULL, bag_object_id text NOT NULL, bag_object_type text NOT NULL, postcode text NOT NULL,
+    house_number integer NOT NULL, house_letter text, house_number_suffix text, registered_on date NOT NULL,
+    recorded_on date, valid_until date, build_year integer, build_year_band text, label text NOT NULL,
+    label_class text NOT NULL, surface numeric, source_version date NOT NULL, load_id uuid
 );
 INSERT INTO ams_data.energy_labels VALUES
-    ('0363', '0363010000721378', '1011JS', 1, NULL, NULL, '2026-03-05', '2026-02-20', '2036-03-05', 1931,
-     '1921 tot 1940', 'A++', 'A', 88.50, '2026-11-01', NULL),
-    ('0363', '0363010000990001', '1011JS', 1, 'B', NULL, '2026-01-10', '2026-01-02', '2036-01-10', 1931,
-     '1921 tot 1940', 'A', 'A', 518.00, '2026-11-01', NULL),
-    ('0457', '0457100000012345', '1381AB', 2, NULL, NULL, '2025-12-01', '2025-11-20', '2035-12-01', 1901,
-     '1900 tot 1920', 'G', 'G', 96.00, '2026-11-01', NULL),
-    ('0363', '0363010000555555', '1018XK', 42, NULL, 'III', '2026-06-15', '2026-06-01', '2036-06-15', 2015,
-     '2011 en later', 'B', 'B', 74.30, '2026-11-01', NULL),
-    ('0363', '0363010000666666', '1043DL', 7, NULL, NULL, '2026-08-01', '2026-07-20', '2036-08-01', NULL,
-     NULL, 'C', 'C', NULL, '2026-11-01', NULL);
+    ('0363', '0363010000721378', 'verblijfsobject', '1011JS', 1, NULL, NULL, '2026-03-05', '2026-02-20',
+     '2036-03-05', 1931, '1921 tot 1940', 'A++', 'A', 88.50, '2026-11-01', NULL),
+    ('0363', '0363010000990001', 'verblijfsobject', '1011JS', 1, 'B', NULL, '2026-01-10', '2026-01-02',
+     '2036-01-10', 1931, '1921 tot 1940', 'A', 'A', 518.00, '2026-11-01', NULL),
+    ('0457', '0457100000012345', 'verblijfsobject', '1381AB', 2, NULL, NULL, '2025-12-01', '2025-11-20',
+     '2035-12-01', 1901, '1900 tot 1920', 'G', 'G', 96.00, '2026-11-01', NULL),
+    ('0363', '0363010000555555', 'verblijfsobject', '1018XK', 42, NULL, 'III', '2026-06-15', '2026-06-01',
+     '2036-06-15', 2015, '2011 en later', 'B', 'B', 74.30, '2026-11-01', NULL),
+    ('0363', '0363010000666666', 'verblijfsobject', '1043DL', 7, NULL, NULL, '2026-08-01', '2026-07-20',
+     '2036-08-01', NULL, NULL, 'C', 'C', NULL, '2026-11-01', NULL);
 
 CREATE TABLE ams_data.short_term_rentals (
     listing_id text PRIMARY KEY, name text, room_type text NOT NULL, neighbourhood text, nightly_price numeric,

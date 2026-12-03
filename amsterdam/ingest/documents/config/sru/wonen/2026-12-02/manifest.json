@@ -1,0 +1,39 @@
+{
+  "query": "overheidbwb.rechtsgebied=\"Wonen, onroerend goed, bouwrecht\" and overheidbwb.geldigheidsdatum=2026-12-02",
+  "legal_area": "Wonen, onroerend goed, bouwrecht",
+  "as_of": "2026-12-02",
+  "fetched_at": "2026-12-02T19:53:17+00:00",
+  "number_of_records": 410,
+  "pages": [
+    {
+      "start_record": 1,
+      "url": "https://zoekservice.overheid.nl/sru/Search?x-connection=BWB&operation=searchRetrieve&version=2.0&maximumRecords=100&startRecord=1&query=overheidbwb.rechtsgebied%3D%22Wonen%2C+onroerend+goed%2C+bouwrecht%22+and+overheidbwb.geldigheidsdatum%3D2026-12-02",
+      "sha256": "c00c3512f1afc44127d31719b3d2b3d7fe784523ef8d1765584b0105b1c569fa",
+      "records": 100
+    },
+    {
+      "start_record": 101,
+      "url": "https://zoekservice.overheid.nl/sru/Search?x-connection=BWB&operation=searchRetrieve&version=2.0&maximumRecords=100&startRecord=101&query=overheidbwb.rechtsgebied%3D%22Wonen%2C+onroerend+goed%2C+bouwrecht%22+and+overheidbwb.geldigheidsdatum%3D2026-12-02",
+      "sha256": "a734a5fcecc443ec205657a5bb457f0e41a53db4b0375ae4d08e73d6458a62a7",
+      "records": 100
+    },
+    {
+      "start_record": 201,
+      "url": "https://zoekservice.overheid.nl/sru/Search?x-connection=BWB&operation=searchRetrieve&version=2.0&maximumRecords=100&startRecord=201&query=overheidbwb.rechtsgebied%3D%22Wonen%2C+onroerend+goed%2C+bouwrecht%22+and+overheidbwb.geldigheidsdatum%3D2026-12-02",
+      "sha256": "10e812dee262b78d40e084a47d2c579b4d3c46f2ce5042026b8ac9bd5eb8efad",
+      "records": 100
+    },
+    {
+      "start_record": 301,
+      "url": "https://zoekservice.overheid.nl/sru/Search?x-connection=BWB&operation=searchRetrieve&version=2.0&maximumRecords=100&startRecord=301&query=overheidbwb.rechtsgebied%3D%22Wonen%2C+onroerend+goed%2C+bouwrecht%22+and+overheidbwb.geldigheidsdatum%3D2026-12-02",
+      "sha256": "6c0b44a0a21e3ac5ce461e43bfbae0bcd2fe875d8d5715445e406720862e1615",
+      "records": 100
+    },
+    {
+      "start_record": 401,
+      "url": "https://zoekservice.overheid.nl/sru/Search?x-connection=BWB&operation=searchRetrieve&version=2.0&maximumRecords=100&startRecord=401&query=overheidbwb.rechtsgebied%3D%22Wonen%2C+onroerend+goed%2C+bouwrecht%22+and+overheidbwb.geldigheidsdatum%3D2026-12-02",
+      "sha256": "0dc235c796d952929e1c02682758d1966049ac01e1b957db1cea1b68629a7953",
+      "records": 10
+    }
+  ]
+}

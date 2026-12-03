@@ -9,9 +9,9 @@ import {
   calledWithArguments,
   citationIdsExact,
   citedExpectedProvisions,
+  citesDocument,
   citesNothing,
   completed,
-  documentCitationPrefix,
   expectedFacts,
   mentions,
   citesFigures
@@ -134,16 +134,20 @@ export const assertionsFor = (question: Question): ReadonlyArray<Assertion> => {
     ...(expectedArguments === undefined
       ? []
       : [answerCheck("calledWithArguments", (answer) => calledWithArguments(answer, tools, expectedArguments))]),
-    ...(expect.documents ?? []).map((documentId): Assertion => ({
-      type: "contains",
-      value: `[${documentCitationPrefix(documentId)}`,
-      metric: "citedExpectedDocuments"
-    })),
-    ...(expect.notDocuments ?? []).map((documentId): Assertion => ({
-      type: "not-contains",
-      value: `[${documentCitationPrefix(documentId)}`,
-      metric: "notCitedDocuments"
-    })),
+    ...(expect.documents ?? []).map((documentId) =>
+      answerCheck("citedExpectedDocuments", (answer) =>
+        citesDocument(answer, documentId)
+          ? { pass: true, score: 1, reason: `Cited ${documentId}` }
+          : { pass: false, score: 0, reason: `Did not cite ${documentId}` }
+      )
+    ),
+    ...(expect.notDocuments ?? []).map((documentId) =>
+      answerCheck("notCitedDocuments", (answer) =>
+        citesDocument(answer, documentId)
+          ? { pass: false, score: 0, reason: `Cited ${documentId}` }
+          : { pass: true, score: 1, reason: `Did not cite ${documentId}` }
+      )
+    ),
     ...(provisions === undefined
       ? []
       : [

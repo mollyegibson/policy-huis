@@ -52,10 +52,12 @@ export const energyLabelsSummary = (p: {
   readonly groupBy: string
   readonly labelClass?: string
   readonly buildYearBand?: string
+  readonly buurt?: string
 }) =>
   phrase(`Amsterdam's registered energy labels by ${groupWords(p.groupBy)}`, [
     given(p.labelClass, (c) => `of label class ${c}`),
-    given(p.buildYearBand, (b) => `built in ${b}`)
+    given(p.buildYearBand, (b) => `built in ${b}`),
+    given(p.buurt, (b) => `in the buurt ${b}`)
   ])
 
 export const energyLabelAtAddress = (p: { readonly postcode: string; readonly houseNumber: number }) =>

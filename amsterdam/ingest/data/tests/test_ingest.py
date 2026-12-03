@@ -16,10 +16,12 @@ def test_reader_role_can_read_ams_but_not_raw(migrated_url: str) -> None:
 
 def test_config_declares_the_sources() -> None:
     assert set(load_sources(SOURCES_FILE)) == {
-        "nieuwbouwplannen",
-        "inside_airbnb_listings",
-        "ep_online_energielabels",
+        "bag_verblijfsobjecten",
         "cbs_kerncijfers",
         "cbs_region_names",
+        "ep_online_energielabels",
+        "gebieden_buurten",
+        "inside_airbnb_listings",
+        "nieuwbouwplannen",
     }
     assert RAW_SCHEMA == "raw_ams_data"

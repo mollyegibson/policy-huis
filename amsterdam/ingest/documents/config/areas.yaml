@@ -1,0 +1,101 @@
+# Legal areas whose national regulations are generated from the Basiswetten Bestand's search service rather than
+# declared one by one. An area is a rule: the repository's classification, read on a date, minus the kinds and
+# subjects this file leaves out. The curated corpus in config/sources.yaml stays the default; a run includes an area
+# only when it names it with `--area`. The search service's answer is archived under config/sru/ and the generated
+# config/sources.<area>.yaml and config/corpus.<area>.yaml are rebuilt from it, never edited.
+#
+# Regenerate after changing an area, or when the corpus should move to a newer date:
+#
+#   uv run ams-docs-ingest fetch-area wonen
+#   uv run ams-docs-ingest build-area wonen
+#   uv run ams-docs-ingest ingest --area wonen <keys>
+#
+# `as_of` pins the date the query asks about, so the archived answer is the corpus until someone fetches again.
+# `subject` completes the type descriptions: "An Act on <subject>."
+wonen:
+  legal_area: Wonen, onroerend goed, bouwrecht
+  as_of: 2026-12-02
+  subject: housing, real estate and construction law
+  exclude:
+    # Independent regulatory bodies and policy rules state how an agency applies the law, not the law itself.
+    # Caribbean instruments do not apply in Amsterdam.
+    types:
+      - zbo
+      - circulaire
+      - beleidsregel
+      - wet-BES
+      - ministeriele-regeling-BES
+      - AMvB-BES
+    # Instruments from other domains that the repository's area also classifies here: earthquake damage, the
+    # address registry, and tunnel and shipping safety. Registry and building-control bodies are already excluded
+    # as zbo.
+    authorities:
+      - Economische Zaken en Klimaat
+      - Infrastructuur en Milieu
+      - Infrastructuur en Waterstaat
+      - Instituut Mijnbouwschade Groningen
+    # Amendments, repeals, omnibus instruments and transitional schemes change or bridge another regulation rather
+    # than being one. "Wet tot vaststelling van afdeling" is how the Civil Code's sections were inserted.
+    # Committees, mandates, appointments and pay decisions organise the administration, not housing.
+    # Designations name the body or document that applies a rule rather than stating the rule.
+    # Subsidy windows, rates, ceilings and one-off schemes are budget decisions, not rules a tenant or landlord
+    # lives under. "Plusregio's" are regional cooperation bodies, not housing.
+    title_patterns:
+      - "^Wijziging"
+      - "^Wet houdende wijziging"
+      - "^Aanpassingsbesluit"
+      - "^Aanpassingswet"
+      - "^Reparatiewet"
+      - "^Verzamelbesluit"
+      - "^Verzamelwet"
+      - "^Intrekkingswet"
+      - "^Regeling intrekking"
+      - "^Overgangsregeling"
+      - "^Uitvoeringsbesluit ex artikel"
+      - "^Wet tot vaststelling van afdeling"
+      - "^Instellings"
+      - "^Instelling en benoeming"
+      - "^Mandaat"
+      - "^Besluit mandaat"
+      - "^Besluit mandatering"
+      - "^Besluit instelling"
+      - "^Besluit tot herbenoeming"
+      - "^Besluit [Aa]dviescommissie"
+      - "^Rechtspositiebesluit"
+      - "^Aanwijzingsbesluit"
+      - "^Besluit aanwijzing"
+      - "^Beschikking"
+      - "^Besluit [Rr]endementen"
+      - "^Besluit openstelling"
+      - "^Besluit vaststelling"
+      - "^Besluit locatiegebonden"
+      - "^Besluit verplichte"
+      - "^Besluit specifieke uitkeringen"
+      - "^Regeling specifieke"
+      - "^Regeling subsidie"
+      - "^Regeling eenmalige"
+      - "^Regeling verplichte"
+      - "^Regeling geldelijke"
+      - "^Regeling leningen"
+      - "^Regeling overgangs"
+      - "^Regeling tot\\b"
+      - "^Regeling kansrijke"
+      - "^Regeling Woningbouwimpuls"
+      - "^Regeling experiment"
+      - "^Regeling formulieren"
+      - "^Regeling inzake"
+      - "^Regeling uniformering"
+      - "^Meerjarige"
+      - "^Tijdelijke regeling"
+      - "^Stimuleringsregeling"
+      - "^Subsidieregeling"
+      - "^Regeling huurtoeslaggrenzen"
+      - "^Regeling koopsubsidiegrenzen"
+      - "^Besluit Woningbouwimpuls"
+      - "^Wet tijdelijke verhoging"
+      - "^Wet voortzetting tijdelijke verhoging"
+      - "^Wet verlaging eigen bijdrage"
+      - "^Wet aanpassing indexering"
+      - "^Wet tot aanpassing huursubsidieparameters"
+      - "^Wet afwijking aanpassingsmechanisme"
+      - "^Wet afschaffing plusregio"

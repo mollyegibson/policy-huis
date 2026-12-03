@@ -5,7 +5,7 @@ import { Schema } from "effect"
 /** This server's namespace in every `sourceId`, so its IDs stay unique among every server's citations. */
 export const NAMESPACE = "ams_data"
 
-const PART = "[A-Za-z0-9_.()-]+"
+const PART = "[A-Za-z0-9_.:()-]+"
 const SOURCE_ID = `[a-z][a-z0-9_]*\\.${PART}@${PART}`
 
 /**
