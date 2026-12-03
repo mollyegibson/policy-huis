@@ -103,11 +103,11 @@ in migration `0002`, for EP-Online in `0003`, and for CBS in `0004`; migration `
 | BAG verblijfsobjecten | Gemeente Amsterdam (Datateam Basis- en Kernregistraties) | Bulk export, `api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip`, public | ZIP of one CSV; 585,698 verblijfsobjecten with identificatie, volgnummer, buurt id, status, hoofdadres id and other BAG fields | CC0 1.0 (BAG base registration) | Live on 2026-12-02: the 14.4 MB ZIP unpacks to 144.5 MB CSV. Only the columns needed to join an energy-label address to its neighborhood are loaded, declared in config and recorded in the manifest; the full ZIP is archived. |
 
 Documents: the consolidated Huisvestingsverordening Amsterdam 2024 is `CVDR706038` on lokaleregelgeving.overheid.nl
-(HTML, last modified 2026-01-01); the gmb-* besluiten PDFs on zoek.officielebekendmakingen.nl download directly. The
-Woningbouwplan 2022-2028 PDF (Gemeente Amsterdam, 31 January 2023) and its 2025 jaarrapportage (17 February 2026) are
-published on openresearch.amsterdam; both are loaded into `ams-docs` as reports, with their printed Dutch dates as
-versions and their own PDF bookmarks as page sections. These join the documents corpus via the documents pipeline, not
-`sources.yaml`.
+(HTML, `DCTERMS.modified` version, `kind: html`, loaded as `document_pages` and split as a law by article). The gmb-*
+besluiten PDFs on zoek.officielebekendmakingen.nl download directly. The Woningbouwplan 2022-2028 PDF (Gemeente
+Amsterdam, 31 January 2023) and its 2025 jaarrapportage (17 February 2026) are published on openresearch.amsterdam;
+both are loaded into `ams-docs` as reports, with their printed Dutch dates as versions and their own PDF bookmarks as
+page sections. These join the documents corpus via the documents pipeline, not `sources.yaml`.
 
 Deferred until needed, with the reason: the rest of BAG beyond the minimal verblijfsobject neighborhood mapping
 (panden, nummeraanduidingen and the full attribute set — the Amsterdam bulk export is used for the slice that fits;
@@ -351,6 +351,7 @@ Declines: causation; individual legal advice (refer to the Huurcommissie); unit-
 5. **Source access** — the EP-Online key expires after a year of disuse and was shared in conversation, so it should be rotated once the register loads are routine; Inside Airbnb terms, Open Raadsinformatie reuse terms, and Amsterdam portal datasets need checking.
 6. **Tool count** — both cities' tools appear on every question; the evaluation must check the model still picks the right one.
 7. **Jurisdiction semantics** — with one city, decide whether `jurisdiction` means Amsterdam, a district or a neighborhood, and keep it optional.
+8. **BWB manifest mismatches** — five `wonen` BWB regulations (`besluit_huurprijswijziging_gesubsidieerde_onzelfstandige_woonruimte`, `besluit_wijziging_huurprijzen_woonwagens`, `wet_doorstroming_huurmarkt_2015`, `wet_kraken_en_leegstand`, `wet_verduidelijking_voorschriften_woonboten`) currently download bytes whose SHA-512 does not match the BWB manifest; the loader refuses them. Do not bypass verification; resolve upstream or by a provenance-preserving source update.
 
 ## 10. Open questions
 

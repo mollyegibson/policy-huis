@@ -99,3 +99,11 @@ woningbouwplan_jaarrapportage_2025:
     The housing construction plan's annual report: how many homes started construction and in which segments, the
     plan stock for the coming years, and the market, financial and policy developments that affect the programme.
   splitter: woningbouwplan
+
+# Amsterdam's housing ordinance: who may be admitted to housing, the permit, and the order and grounds for refusal.
+huisvestingsverordening_amsterdam_2024:
+  document_type: law
+  description: >-
+    Amsterdam's housing ordinance: who may be admitted to housing, the housing permit, the grounds for refusal or
+    withdrawal, and the order rules for regulated and social housing.
+  splitter: housing_ordinance
