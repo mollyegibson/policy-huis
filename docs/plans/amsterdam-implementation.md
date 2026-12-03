@@ -248,7 +248,7 @@ generated files reproducible, and `build-area --check` fails when they drift fro
 | Woningbouwplan | Gemeente Amsterdam | report | Housing construction plan; targets and locations |
 | Wonen in Amsterdam | Gemeente Amsterdam | report | Housing in Amsterdam reports |
 | Council documents | Gemeente Amsterdam / Open Raadsinformatie | reference | For policy-staff questions; check reuse terms |
-| Beleidsboek Woningwaardering zelfstandige woonruimte | Huurcommissie | reference | Loaded (juli 2026, CC0 site terms); versioned PDF split by numbered headings/bijlagen; dense bijlage tables lossy in plain text |
+| Beleidsboek Woningwaardering zelfstandige/onzelfstandige woonruimte | Huurcommissie | reference | Loaded (juli 2026, CC0 site terms); versioned PDFs split by numbered headings/bijlagen; dense bijlage tables lossy in plain text |
 
 Corpus membership, each document's type, description and splitter live in `config/corpus.yaml`. Descriptions are worded from the document itself and hold no digits.
 

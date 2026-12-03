@@ -115,3 +115,11 @@ huurcommissie_beleidsboek_zelfstandige_woonruimte:
     Huurcommissie policy book explaining how the points system for self-contained dwellings is applied in rent
     assessment procedures, including sector boundaries, scoring rules and procedures.
   splitter: huurcommissie_beleidsboek
+
+# Huurcommissie guidance: how the points system is applied when assessing rent for non-self-contained dwellings.
+huurcommissie_beleidsboek_onzelfstandige_woonruimte:
+  document_type: reference
+  description: >-
+    Huurcommissie policy book explaining how the points system for non-self-contained dwellings is applied in rent
+    assessment procedures, including scoring rules and procedures.
+  splitter: huurcommissie_beleidsboek

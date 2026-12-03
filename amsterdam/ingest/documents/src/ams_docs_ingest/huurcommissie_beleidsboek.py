@@ -10,7 +10,7 @@ from ams_docs_ingest.passages.outline import Passage
 _HEADING = re.compile(
     r"^(?P<number>Hoofdstuk\s+\d+|Bijlage\s+\d+|\d+\.\d+(?:\.\d+)*)\s*(?:[" + "\u2013" + r"-]\s*)?(?P<title>.*)$"
 )
-_DOT_LEADER = re.compile(r"\.{3,}")
+_DOT_LEADER = re.compile(r"[._]{3,}")
 _NUMBER_ROW = re.compile(r"^\d+(?:[.,]\d+)?(?:\s+\d+(?:[.,]\d+)?)+\s*$")
 
 

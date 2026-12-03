@@ -189,3 +189,16 @@ huurcommissie_beleidsboek_zelfstandige_woonruimte:
   format: pdf
   raw_table: document_pages
   tables: ignored
+
+# Huurcommissie policy book: how the points system for non-self-contained dwellings is applied.
+huurcommissie_beleidsboek_onzelfstandige_woonruimte:
+  kind: pdf
+  url: https://www.huurcommissie.nl/site/binaries/site-content/collections/documents/2026/07/01/beleidsboek-woningwaardering-onzelfstandige-woonruimte/beleidsboek-woningwaardering-onzelfstandige-woonruimte-juli-2026.pdf
+  title: Beleidsboek Woningwaardering onzelfstandige woonruimte
+  publisher: Huurcommissie
+  version_pattern: 'Versie ([a-z]+ \d{4})'
+  version_format: '%B %Y'
+  version_locale: nl
+  format: pdf
+  raw_table: document_pages
+  tables: ignored
