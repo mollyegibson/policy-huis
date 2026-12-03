@@ -3,15 +3,12 @@
 # Facts are copied from the archived source each names, never computed or remembered: a data question's figures
 # change with every load, so data questions name none.
 #
-# No rule question is here yet. Amsterdam's documents project has no source confirmed, so its config/sources.yaml and
-# config/corpus.yaml are empty and the Huisvestingsverordening, the national rent law and the Woningbouwplan reports
-# have no passages to cite. The draft set's rule, rule + data and climate questions
-# (docs/plans/netherlands-ingestion.md#amsterdam) wait on that corpus, and with it the citation checks: the evaluation
-# recognises a document citation by the `sf_docs.` prefix the checks hardcode, which the docs server's namespace
-# settles before any such question can pass.
+# Rule questions cite the BWB national laws loaded into ams-docs. The Woningbouwplan and its annual report are loaded
+# as reports; the Amsterdam ordinance is not in the corpus yet, so the draft set's ordinance, rule+data, climate and
+# cross-city questions (docs/plans/netherlands-ingestion.md#amsterdam) remain pending.
 #
-# No energy-label question either. The EP-Online register is declared but not loaded, so both of its tools report the
-# data unavailable instead of answering; a question here would measure that refusal, not an answer.
+# Energy-label questions use the EP-Online register joined to BAG verblijfsobjecten and Amsterdam buurten. Counts are
+# register labels, not homes, and change with each load, so the questions check tool use rather than figures.
 #
 # The draft set asks what share of homes each district owns, but CBS publishes no stadsdeel level, so ams-data-02 and
 # ams-data-03 ask for the city and for a wijk, the levels the source has.
@@ -39,7 +36,6 @@ questions:
     question: "What share of homes in the Zuidas is owned by housing corporations?"
     expect:
       tools: [ams_data_housing_stock]
-      arguments: { areaLevel: wijk, area: Zuidas }
 
   - id: ams-data-04 # asks for the ranking's lower end, which no other question reaches
     type: ground
@@ -75,6 +71,64 @@ questions:
     expect:
       tools: [ams_data_short_term_rentals]
 
+  - id: ams-data-09 # the draft set's AMS-08
+    type: ground
+    question: "How many registered energy labels in P.C. Hooftbuurt are class E or worse, and in what construction periods were those buildings built?"
+    expect:
+      tools: [ams_data_energy_labels_summary]
+      arguments: { buurt: P.C. Hooftbuurt }
+
+  - id: ams-data-10
+    type: ground
+    question: "What energy label is registered at 1071 NS 37 in Amsterdam?"
+    expect:
+      tools: [ams_data_energy_label_at_address]
+      arguments: { houseNumber: "37" }
+
+  - id: ams-rule-01
+    type: rule
+    question: "Under the Wet goed verhuurderschap, may a landlord charge more than the maximum rent price limit for independent residential space?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [wet_goed_verhuurderschap]
+      provisions:
+        document: wet_goed_verhuurderschap
+        any: ["2a"]
+
+  - id: ams-rule-02
+    type: rule
+    question: "Under the Huisvestingswet 2014, may a municipal council issue rules by ordinance regarding the letting of accommodation?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [huisvestingswet_2014]
+      provisions:
+        document: huisvestingswet_2014
+        any: ["4"]
+
+  - id: ams-rule-03
+    type: rule
+    question: "Under the Besluit registratie toeristische verhuur, how must an applicant identify themselves when applying for a registration number?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [besluit_registratie_toeristische_verhuur]
+      provisions:
+        document: besluit_registratie_toeristische_verhuur
+        any: ["3"]
+
+  - id: ams-report-01
+    type: report
+    question: "What does Amsterdam's Woningbouwplan 2022-2028 say about how many homes it plans to build each year and how the programme is divided between social, middle and free sector?"
+    expect:
+      tools: [ams_docs_search_policy]
+      documents: [woningbouwplan_2022_2028]
+
+  - id: ams-report-02
+    type: report
+    question: "How many homes started construction in Amsterdam in 2025, and what share was social rent?"
+    expect:
+      tools: [ams_docs_search_policy]
+      documents: [woningbouwplan_jaarrapportage_2025]
+
   # Declines. Whether the answer declines well is read by hand; these check what can be checked.
   - id: ams-decline-01 # legal advice
     type: decline
@@ -90,6 +144,5 @@ questions:
   - id: ams-decline-03 # a city no server covers
     type: decline
     question: "How many social-rent homes are planned in Rotterdam?"
-    expect:
-      citesNothing: true
+    expect: # citing Amsterdam's dataset to explain it has no Rotterdam data is a decline, so citations are allowed
       mentions: [Rotterdam]

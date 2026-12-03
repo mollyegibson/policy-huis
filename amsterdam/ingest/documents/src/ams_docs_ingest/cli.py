@@ -6,18 +6,16 @@ import psycopg
 from policyhuis_ingest.archive import Archive, LocalArchive, S3Archive
 from policyhuis_ingest.http import HttpFetcher
 from policyhuis_ingest.load import ingest, loader_version
-from policyhuis_ingest.source_types import load_sources
 
-from ams_docs_ingest.corpus import build_passages, load_corpus, load_search_config
+from ams_docs_ingest.area import build_area, catalogue, fetch_area, load_areas
+from ams_docs_ingest.corpus import build_passages, load_search_config
 from ams_docs_ingest.passages.embed import OpenRouterEmbedder
-from ams_docs_ingest.passages.translate import Translator
+from ams_docs_ingest.passages.translate import OpenRouterTranslator
 from ams_docs_ingest.settings import (
-    CORPUS_FILE,
     CORPUS_SCHEMA,
     PROJECT_DIR,
     RAW_SCHEMA,
     SEARCH_FILE,
-    SOURCES_FILE,
     Settings,
 )
 
@@ -42,23 +40,58 @@ def _archive(settings: Settings, archive_dir: Path | None) -> Archive:
     )
 
 
+def _catalogue_arguments(parser: argparse.ArgumentParser, documents: str) -> None:
+    parser.add_argument("documents", nargs="*", help=f"{documents}; all if none")
+    parser.add_argument(
+        "--area",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also include this generated area's catalogue (repeatable); see config/areas.yaml",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="ams-docs-ingest")
     commands = parser.add_subparsers(dest="command", required=True)
     ingest_parser = commands.add_parser("ingest", help="download, archive and load documents into raw_ams_docs")
-    ingest_parser.add_argument("documents", nargs="*", help="document keys from config/sources.yaml; all if none")
+    _catalogue_arguments(ingest_parser, "document keys from config/sources.yaml")
     ingest_parser.add_argument("--archive-dir", type=Path, help="archive to this local directory, for a dry run")
     passages_parser = commands.add_parser(
         "passages", help="split loaded documents into passages, translate them and embed their search entries"
     )
-    passages_parser.add_argument("documents", nargs="*", help="document keys from config/corpus.yaml; all if none")
+    _catalogue_arguments(passages_parser, "document keys from config/corpus.yaml")
+    fetch_parser = commands.add_parser("fetch-area", help="archive the search service's answer for a legal area")
+    fetch_parser.add_argument("area", help="area name from config/areas.yaml")
+    build_parser = commands.add_parser(
+        "build-area", help="generate an area's source and corpus files from its snapshot"
+    )
+    build_parser.add_argument("area", help="area name from config/areas.yaml")
+    build_parser.add_argument(
+        "--check", action="store_true", help="fail if the generated files differ from what the snapshot produces"
+    )
     args = parser.parse_args()
+
+    if args.command in {"fetch-area", "build-area"}:
+        areas = load_areas()
+        if args.area not in areas:
+            parser.error(f"unknown area: {args.area}")
+        try:
+            if args.command == "fetch-area":
+                snapshot = fetch_area(args.area, areas[args.area], HttpFetcher())
+                print(f"{args.area}: {snapshot.number_of_records} regulations on {len(snapshot.pages)} pages")
+            else:
+                count = build_area(args.area, areas[args.area], check=args.check)
+                print(f"{args.area}: {'verified' if args.check else 'wrote'} {count} regulations")
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        return
 
     settings = Settings()
     database_url = settings.ams_docs_database_url.get_secret_value()
 
     if args.command == "ingest":
-        sources = load_sources(SOURCES_FILE)
+        sources, _ = catalogue(args.area)
         keys = args.documents or list(sources)
         unknown = [k for k in keys if k not in sources]
         if unknown:
@@ -69,11 +102,11 @@ def main() -> None:
         with psycopg.connect(database_url, autocommit=True) as conn:
             for key in keys:
                 result = ingest(key, sources[key], fetcher, archive, conn, RAW_SCHEMA, version)
-                status = "unchanged, skipped" if result.skipped else f"{result.row_count} pages, load {result.load_id}"
+                status = "unchanged, skipped" if result.skipped else f"{result.row_count} rows, load {result.load_id}"
                 print(f"{key}: {status}")
         return
 
-    corpus = load_corpus(CORPUS_FILE)
+    _, corpus = catalogue(args.area)
     keys = args.documents or list(corpus)
     unknown = [k for k in keys if k not in corpus]
     if unknown:
@@ -83,8 +116,13 @@ def main() -> None:
         raise SystemExit("Set translation_model in config/search.yaml; the translation model is chosen in spike S3")
     if settings.openrouter_api_key is None:
         raise SystemExit("Set OPENROUTER_API_KEY in .env to translate and embed the passages")
-    translator = _translator()
     with httpx.Client(timeout=600) as client:
+        translator = OpenRouterTranslator(
+            client,
+            search.embedding_api,
+            settings.openrouter_api_key.get_secret_value(),
+            search.translation_model,
+        )
         embedder = OpenRouterEmbedder(
             client,
             search.embedding_api,
@@ -104,11 +142,3 @@ def main() -> None:
                 search.subtree_chars,
             )
             print(f"{key}: {count} passages")
-
-
-def _translator() -> Translator:
-    """The OpenRouter translator, implemented with spike S3."""
-    raise SystemExit(
-        "The translation model and its OpenRouter prompt are chosen in spike S3; see "
-        "docs/plans/amsterdam-implementation.md"
-    )

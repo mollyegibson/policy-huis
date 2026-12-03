@@ -11,3 +11,5 @@ sources:
       - name: ep_online_energielabels
       - name: cbs_kerncijfers
       - name: cbs_region_names
+      - name: bag_verblijfsobjecten
+      - name: gebieden_buurten

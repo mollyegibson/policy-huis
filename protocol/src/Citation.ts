@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-const PART = "[A-Za-z0-9_.()-]+"
+const PART = "[A-Za-z0-9_.:()-]+"
 const SOURCE_ID = `[a-z][a-z0-9_]*\\.${PART}@${PART}`
 
 /** One version of one source: `<namespace>.<key>@<version>`, where the namespace is the server that cites it. */

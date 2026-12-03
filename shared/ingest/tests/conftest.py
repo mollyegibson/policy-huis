@@ -14,7 +14,7 @@ CREATE TABLE raw_test.load_manifest (
     load_id uuid PRIMARY KEY, source_key text NOT NULL, source_url text NOT NULL, data_url text NOT NULL,
     source_version date NOT NULL, archive_key text NOT NULL, archive_sha256 char(64) NOT NULL,
     metadata_archive_key text NOT NULL, license text, source_title text NOT NULL, publisher text,
-    publisher_description text, row_count integer NOT NULL, loader_version text NOT NULL,
+    publisher_description text, row_filter text, row_count integer NOT NULL, loader_version text NOT NULL,
     loaded_at timestamptz NOT NULL DEFAULT now(), UNIQUE (source_key, archive_sha256)
 );
 CREATE TABLE raw_test.rows (
@@ -23,6 +23,8 @@ CREATE TABLE raw_test.rows (
 );
 CREATE TABLE raw_test.zones (LIKE raw_test.rows INCLUDING ALL);
 CREATE TABLE raw_test.document_pages (LIKE raw_test.rows INCLUDING ALL);
+CREATE TABLE raw_test.ep_online_energielabels (LIKE raw_test.rows INCLUDING ALL);
+CREATE TABLE raw_test.bag_verblijfsobjecten (LIKE raw_test.rows INCLUDING ALL);
 """
 
 

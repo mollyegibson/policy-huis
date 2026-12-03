@@ -280,20 +280,32 @@ export class HousingRepo extends Context.Service<HousingRepo>()("HousingRepo", {
 
     const labelClasses = () => values(sql`SELECT label_class AS value FROM ams_data.energy_labels`)
     const buildYearBands = () => values(sql`SELECT build_year_band AS value FROM ams_data.energy_labels`)
+    const buurten = () =>
+      values(sql`SELECT name AS value FROM ams_data.buurten UNION SELECT code AS value FROM ams_data.buurten`)
 
     const energyLabelsSummary = Effect.fn("HousingRepo.energyLabelsSummary")(function* (
       groupBy: LabelGroupBy,
       labelClass: string | undefined,
-      buildYearBand: string | undefined
+      buildYearBand: string | undefined,
+      buurt: string | undefined
     ) {
-      const key = { label_class: sql`label_class`, build_year_band: sql`coalesce(build_year_band, 'unknown')` }[groupBy]
+      const key = { label_class: sql`e.label_class`, build_year_band: sql`coalesce(e.build_year_band, 'unknown')` }[
+        groupBy
+      ]
+      const from =
+        buurt === undefined
+          ? sql`ams_data.energy_labels AS e`
+          : sql`ams_data.energy_labels AS e
+          JOIN ams_data.bag_verblijfsobjecten AS v ON v.bag_verblijfsobject_id = e.bag_object_id
+          JOIN ams_data.buurten AS b ON b.buurt_id = v.buurt_id`
       return yield* rows(LabelGroupRow)(
         yield* sql`
           SELECT ${key} AS key, count(*)::int AS labels
-          FROM ams_data.energy_labels
+          FROM ${from}
           WHERE ${where([
-            ...(labelClass === undefined ? [] : [sql`label_class = ${labelClass}`]),
-            ...(buildYearBand === undefined ? [] : [sql`build_year_band = ${buildYearBand}`])
+            ...(labelClass === undefined ? [] : [sql`e.label_class = ${labelClass}`]),
+            ...(buildYearBand === undefined ? [] : [sql`e.build_year_band = ${buildYearBand}`]),
+            ...(buurt === undefined ? [] : [sql`(b.name = ${buurt} OR b.code = ${buurt})`])
           ])}
           GROUP BY 1 ORDER BY 1`
       )
@@ -414,6 +426,7 @@ export class HousingRepo extends Context.Service<HousingRepo>()("HousingRepo", {
       plannedSummary,
       labelClasses,
       buildYearBands,
+      buurten,
       energyLabelsSummary,
       energyLabelAtAddress,
       rentalRoomTypes,

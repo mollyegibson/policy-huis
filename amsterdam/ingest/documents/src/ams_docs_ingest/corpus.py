@@ -1,24 +1,49 @@
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import psycopg
 import yaml
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ams_docs_ingest import council_document, housing_ordinance, woningbouwplan
+from ams_docs_ingest import council_document, housing_ordinance, law, woningbouwplan
 from ams_docs_ingest.passages.embed import Embedder
 from ams_docs_ingest.passages.outline import Passage
 from ams_docs_ingest.passages.search_entries import search_entries
 from ams_docs_ingest.passages.store import Document, EmbeddedEntry, write_document
 from ams_docs_ingest.passages.translate import Translator, translate_passages
 
-SPLITTERS: dict[str, Callable[[Sequence[str]], list[Passage]]] = {
-    "housing_ordinance": housing_ordinance.passages,
-    "woningbouwplan": woningbouwplan.passages,
-    "council_document": council_document.passages,
+
+def _page_passages(
+    rule: Callable[[Sequence[str]], list[Passage]],
+) -> Callable[[Sequence[Mapping[str, Any]], str], list[Passage]]:
+    """A rule over page text, applied to the rows a PDF's pages are stored in."""
+
+    def split(rows: Sequence[Mapping[str, Any]], _title: str) -> list[Passage]:
+        return rule([str(row["text"]) for row in rows])
+
+    return split
+
+
+@dataclass(frozen=True)
+class Splitter:
+    """How a document is split: the raw table its rows are in, and the rule that makes passages of them.
+
+    The rule also takes the document's title from its load manifest, which a report needs to head the pages that come
+    before its first bookmark."""
+
+    raw_table: str
+    passages: Callable[[Sequence[Mapping[str, Any]], str], list[Passage]]
+
+
+SPLITTERS: dict[str, Splitter] = {
+    "housing_ordinance": Splitter("document_pages", _page_passages(housing_ordinance.passages)),
+    "woningbouwplan": Splitter("document_pages", woningbouwplan.passages),
+    "council_document": Splitter("document_pages", _page_passages(council_document.passages)),
+    "law": Splitter("bwb_articles", lambda rows, _title: law.passages(rows)),
 }
 
 
@@ -29,7 +54,7 @@ class CorpusEntry(BaseModel):
 
     document_type: Literal["law", "report", "reference"]
     description: str = Field(min_length=1)
-    splitter: Literal["housing_ordinance", "woningbouwplan", "council_document"]
+    splitter: Literal["housing_ordinance", "woningbouwplan", "council_document", "law"]
 
     @field_validator("description")
     @classmethod
@@ -81,10 +106,10 @@ def build_passages(
     """Splits the latest load of a document into passages, translates them, embeds their search entries, and
     replaces the document's passages and search entries with them.
 
-    The document's title, publisher, version and source come from its load manifest row; its pages from
-    `document_pages`, in page order. Translation and embedding happen before the write, so a failure leaves the
-    stored document as it was. No connection is held while translating or embedding, which takes minutes: a server
-    may close an idle connection in that time (Neon suspends an idle compute). Returns the number of passages
+    The document's title, publisher, version and source come from its load manifest row; its rows come from the raw
+    table its splitter reads, in load order. Translation and embedding happen before the write, so a failure leaves
+    the stored document as it was. No connection is held while translating or embedding, which takes minutes: a
+    server may close an idle connection in that time (Neon suspends an idle compute). Returns the number of passages
     written.
     """
     with psycopg.connect(database_url, autocommit=True) as conn:
@@ -113,16 +138,19 @@ def _read_document(
     load_id, title, publisher, version, source_url, digest = manifest
     if publisher is None:
         raise ValueError(f"{document_id} has no publisher in its load manifest row")
-    pages = [
+    splitter = SPLITTERS[entry.splitter]
+    rows = [
         row[0]
         for row in conn.execute(
-            sql.SQL("SELECT record ->> 'text' FROM {} WHERE load_id = %s ORDER BY (record ->> 'page')::int").format(
-                sql.Identifier(raw_schema, "document_pages")
+            sql.SQL("SELECT record FROM {} WHERE load_id = %s ORDER BY row_number").format(
+                sql.Identifier(raw_schema, splitter.raw_table)
             ),
             (load_id,),
         ).fetchall()
     ]
-    passages = SPLITTERS[entry.splitter](pages)
+    if not rows:
+        raise ValueError(f"{document_id} has no rows in {splitter.raw_table}; load it before building its passages")
+    passages = splitter.passages(rows, title)
     document = Document(
         document_id=document_id,
         title=title,

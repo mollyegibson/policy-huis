@@ -4,6 +4,6 @@
   the register cannot have meant, and answers about how long a label still holds would break; the build fails
   instead.
 #}
-SELECT bag_verblijfsobject_id, registered_on, valid_until
+SELECT bag_object_id, registered_on, valid_until
 FROM {{ ref('energy_labels') }}
 WHERE valid_until < registered_on

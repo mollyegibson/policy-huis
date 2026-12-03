@@ -29,15 +29,20 @@ inside_airbnb_listings:
   latitude_field: latitude
   longitude_field: longitude
 
-# RVO's EP-Online register: the monthly file with every currently valid energy label in the Netherlands, filtered to
-# Amsterdam in dbt. The API key is a secret; it lives in this project's .env as EP_ONLINE_API_KEY and is never
-# recorded in the manifest or the archive.
+# RVO's EP-Online register: the monthly file with every currently valid energy label in the Netherlands, kept to
+# Amsterdam's BAG object codes at load and archived whole. The file is the whole current register, so each load
+# replaces the previous month's rows in raw_ams_data; the archive keeps every file. The API key is a secret; it lives
+# in this project's .env as EP_ONLINE_API_KEY and is never recorded in the manifest or the archive.
 ep_online_energielabels:
   kind: ep_online
   url: https://public.ep-online.nl/api/v5/Mutatiebestand/DownloadInfo?fileType=csv&xmlVersion=4
   title: EP-Online energielabels
   publisher: RVO
   format: zip
+  bag_prefixes:
+    - "0363"
+    - "0457"
+  retention: latest
 
 # CBS StatLine's key figures for every municipality, wijk and buurt in the Netherlands, filtered to Amsterdam. CBS
 # gives each annual edition its own table identifier, so a new edition is a new table and version together; 2025
@@ -54,6 +59,35 @@ cbs_kerncijfers:
     startswith(WijkenEnBuurten,'GM0363') or startswith(WijkenEnBuurten,'WK0363')
     or startswith(WijkenEnBuurten,'BU0363')
   format: json
+
+# The BAG verblijfsobjecten for Amsterdam, from the city's bulk export. The full export is archived, but only the
+# columns needed to join a BAG object to its neighborhood are loaded: the full row would not fit the 1 GB project cap.
+# The projection is declared here and recorded in the load manifest.
+bag_verblijfsobjecten:
+  kind: zip_csv_download
+  url: https://api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip
+  title: BAG verblijfsobjecten
+  publisher: Gemeente Amsterdam
+  format: zip
+  license: CC0 1.0
+  fields:
+    - Identificatie
+    - Volgnummer
+    - Ligtinbuurtid
+    - Statusomschrijving
+    - Heefthoofdadresid
+  retention: latest
+
+# Amsterdam's official neighborhoods (buurten), from the Gebieden API. Used to give BAG buurt ids a human-readable
+# name and CBS code for energy-label questions at neighborhood level.
+gebieden_buurten:
+  kind: hal_json_api
+  url: https://api.data.amsterdam.nl/v1/gebieden/buurten/
+  title: Amsterdam buurten
+  publisher: Gemeente Amsterdam
+  format: json
+  version_field: registratiedatum
+  page_size: 1000
 
 cbs_region_names:
   kind: cbs_odata
