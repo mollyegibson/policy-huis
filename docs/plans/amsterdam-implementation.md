@@ -102,10 +102,11 @@ in migration `0002`, for EP-Online in `0003`, and for CBS in `0004`; migration `
 | CBS StatLine, Kerncijfers wijken en buurten 2025 | Centraal Bureau voor de Statistiek | OData: catalogue `opendata.cbs.nl/ODataCatalog/Tables`, rows from the uncapped feed `opendata.cbs.nl/ODataFeed/OData/86165NED/TypedDataSet`, names from the table's own `WijkenEnBuurten` dimension | JSON; one row per region with the housing figures (stock, tenure, WOZ, dwelling type, build period, vacancy, gas, district heating, solar) | CC BY 4.0 | Live on 2026-11-18: table `86165NED` is the current edition whose housing block is published. The standard `ODataApi` service caps a response at 10,000 cells, the feed does not; paths are case-sensitive. The Amsterdam subset (`GM0363`/`WK0363`/`BU0363`) is 628 rows, 2.4 MB, in one response with no `nextLink`. CBS assigns each annual edition its own table identifier, so a new edition is a new table and version together. |
 | BAG verblijfsobjecten | Gemeente Amsterdam (Datateam Basis- en Kernregistraties) | Bulk export, `api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip`, public | ZIP of one CSV; 585,698 verblijfsobjecten with identificatie, volgnummer, buurt id, status, hoofdadres id and other BAG fields | CC0 1.0 (BAG base registration) | Live on 2026-12-02: the 14.4 MB ZIP unpacks to 144.5 MB CSV. Only the columns needed to join an energy-label address to its neighborhood are loaded, declared in config and recorded in the manifest; the full ZIP is archived. |
 
-Documents, also verified: the consolidated Huisvestingsverordening Amsterdam 2024 is `CVDR706038` on
-lokaleregelgeving.overheid.nl (HTML, last modified 2026-01-01); the gmb-2023-* and gmb-2024-* besluiten PDFs on
-zoek.officielebekendmakingen.nl download directly; the Woningbouwplan 2022-2028 PDF (Gemeente Amsterdam, 2023) and its
-2025 jaarrapportage are on assets.amsterdam.nl. These join the documents corpus via the documents pipeline, not
+Documents: the consolidated Huisvestingsverordening Amsterdam 2024 is `CVDR706038` on lokaleregelgeving.overheid.nl
+(HTML, last modified 2026-01-01); the gmb-* besluiten PDFs on zoek.officielebekendmakingen.nl download directly. The
+Woningbouwplan 2022-2028 PDF (Gemeente Amsterdam, 31 January 2023) and its 2025 jaarrapportage (17 February 2026) are
+published on openresearch.amsterdam; both are loaded into `ams-docs` as reports, with their printed Dutch dates as
+versions and their own PDF bookmarks as page sections. These join the documents corpus via the documents pipeline, not
 `sources.yaml`.
 
 Deferred until needed, with the reason: the rest of BAG beyond the minimal verblijfsobject neighborhood mapping
@@ -267,7 +268,7 @@ keeps its shape and stores the embedding model and host.
 | `documents/housing_ordinance.py` | Split the housing ordinance by article |
 | `documents/law.py` | One passage per article of a national regulation, cited as the regulation numbers it (`7:248`), with its divisions as context |
 | `area.py` | Generate a legal area's source and corpus files from a pinned search-service snapshot, and add it to a run only when the run names it |
-| `documents/woningbouwplan.py` | Split the construction plan by its own headings |
+| `documents/woningbouwplan.py` | One passage per page, under the section the PDF's own bookmarks name (stored by `PdfSource.outline`) |
 | `documents/council_document.py` | Split council documents by headings and page |
 | `passages/search_entries.py` | Same `own`/`subtree`/`outline` logic over the translated text |
 | `passages/embed.py` | Reuse the pinned-host OpenRouter embedder |
@@ -278,7 +279,7 @@ keeps its shape and stores the embedding model and host.
 - **Translation at load time**, once per passage; no translation runs per question. Both texts are stored; citations quote the Dutch original; answers read the English translation with the original alongside; translations are labeled.
 - **Translation model** is spike S3: model, license, and whether to embed the Dutch original or the English translation. Store both and record the model id.
 - **Search**: vector search first; an optional identifier search over the Dutch original with the `simple` (unstemmed) configuration for exact terms such as `artikel 7:248`; keyword search over the English translation only if the Dutch spike keeps it.
-- **PDF tables**: spike S6 chooses the extractor for table-heavy Dutch PDFs.
+- **PDF tables (S6, tested on the Woningbouwplan)**: `PdfSource.tables: "markdown"` in `shared/ingest` extracts tables with `pdfplumber` and appends them to page text as markdown (also stored as `record.tables`). On the Woningbouwplan the extractor splits one table across overlapping tables and loses columns, so the loaded reports keep `tables: ignored` and rely on the page text, which preserves each row's figures. Enable markdown tables only after checking the specific document; treat an ambiguous table as reviewed manual extraction.
 
 ### Tests
 
@@ -318,7 +319,7 @@ Copy of `sf-docs` with Dutch tools and citations.
 | M6. `amsterdam/ingest/documents/` and `ams-docs` | M5 | Dutch law answers |
 | M7. Amsterdam and cross-city question set; evaluation | M4, M6 | Measured Dutch answers |
 
-S3 is the critical path for documents; S6 is a risk for table-heavy Dutch PDFs.
+S3 is the critical path for documents and is implemented; S6's pdfplumber tables were tested on the Woningbouwplan and rejected for these reports, which load as page text under their bookmarks.
 
 ## 7. Draft questions
 
@@ -345,7 +346,7 @@ Declines: causation; individual legal advice (refer to the Huurcommissie); unit-
 
 1. **Audience and language** — settled as policy makers and residents, with English answers and Dutch citations; the source list and question set must serve both audiences.
 2. **Translation quality and review** — no Dutch-speaking reviewer confirmed; machine translation of legal text is a correctness risk.
-3. **S3/S4/S6 open** — documents work is blocked until translation and embedding are decided.
+3. **S4/S6** — translation is implemented (S3 default set); the Dutch embedding choice still needs validation, and pdfplumber tables were rejected for the Woningbouwplan, so table-heavy documents need a document-specific check before they load.
 4. **National data size** — EP-Online holds 401,008 Amsterdam rows from the 6,273,325-row national file: 539 MB raw and 59 MB modelled. BAG `verblijfsobjecten` from the Amsterdam bulk export is loaded with five declared columns (585,698 rows, 161 MB raw, 75 MB modelled). The whole `ams-data` database is 890 MB, leaving ~110 MB headroom under the 1 GB cap while both snapshots keep only their latest load. Full BAG VBO rows (41 columns, EWKT geometry) measured 396 MB and do not fit. CBS measured small: the Amsterdam subset of Kerncijfers is 628 rows and 2.4 MB.
 5. **Source access** — the EP-Online key expires after a year of disuse and was shared in conversation, so it should be rotated once the register loads are routine; Inside Airbnb terms, Open Raadsinformatie reuse terms, and Amsterdam portal datasets need checking.
 6. **Tool count** — both cities' tools appear on every question; the evaluation must check the model still picks the right one.

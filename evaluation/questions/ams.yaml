@@ -3,9 +3,9 @@
 # Facts are copied from the archived source each names, never computed or remembered: a data question's figures
 # change with every load, so data questions name none.
 #
-# Rule questions cite the BWB national laws loaded into ams-docs. The Amsterdam ordinance and Woningbouwplan reports
-# are not in the corpus yet, so the draft set's ordinance, rule+data, climate and cross-city questions
-# (docs/plans/netherlands-ingestion.md#amsterdam) remain pending.
+# Rule questions cite the BWB national laws loaded into ams-docs. The Woningbouwplan and its annual report are loaded
+# as reports; the Amsterdam ordinance is not in the corpus yet, so the draft set's ordinance, rule+data, climate and
+# cross-city questions (docs/plans/netherlands-ingestion.md#amsterdam) remain pending.
 #
 # Energy-label questions use the EP-Online register joined to BAG verblijfsobjecten and Amsterdam buurten. Counts are
 # register labels, not homes, and change with each load, so the questions check tool use rather than figures.
@@ -115,6 +115,20 @@ questions:
       provisions:
         document: besluit_registratie_toeristische_verhuur
         any: ["3"]
+
+  - id: ams-report-01
+    type: report
+    question: "What does Amsterdam's Woningbouwplan 2022-2028 say about how many homes it plans to build each year and how the programme is divided between social, middle and free sector?"
+    expect:
+      tools: [ams_docs_search_policy]
+      documents: [woningbouwplan_2022_2028]
+
+  - id: ams-report-02
+    type: report
+    question: "How many homes started construction in Amsterdam in 2025, and what share was social rent?"
+    expect:
+      tools: [ams_docs_search_policy]
+      documents: [woningbouwplan_jaarrapportage_2025]
 
   # Declines. Whether the answer declines well is read by hand; these check what can be checked.
   - id: ams-decline-01 # legal advice
