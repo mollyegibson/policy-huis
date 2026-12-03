@@ -8,6 +8,7 @@ import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 from urllib.parse import quote
@@ -100,6 +101,28 @@ class PdfSource(BaseModel):
         if self.version_from == "pdf_mod_date" and not neither:
             raise ValueError("version_pattern and version_format apply only to a printed version")
         return self
+
+
+class HtmlSource(BaseModel):
+    """An HTML page, loaded as one row of extracted text for document splitting.
+
+    The raw HTML is archived; the extracted text is what gets split into passages. `version_pattern` is a regular
+    expression with one group capturing the version, matched in the HTML source, which must match exactly once
+    (`^` and `$` match at each line); `version_format` is the group's `strptime` format. `version_locale: nl` matches
+    Dutch month names in that captured text.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["html"]
+    url: str
+    title: str
+    publisher: str
+    version_pattern: str
+    version_format: str
+    version_locale: Literal["en", "nl"] = "en"
+    format: Literal["html"]
+    raw_table: str | None = None
 
 
 class HalJsonApiSource(BaseModel):
@@ -226,6 +249,7 @@ type Source = (
     SocrataSource
     | ArcGisLayerSource
     | PdfSource
+    | HtmlSource
     | HalJsonApiSource
     | CsvDownloadSource
     | ZipCsvDownloadSource
@@ -241,6 +265,7 @@ class _SourcesFile(BaseModel):
         SocrataSource
         | ArcGisLayerSource
         | PdfSource
+        | HtmlSource
         | HalJsonApiSource
         | CsvDownloadSource
         | ZipCsvDownloadSource
@@ -291,7 +316,7 @@ def _blank_to_none(value: object) -> str | None:
 
 def raw_table(source_key: str, source: Source) -> str:
     """The raw table a source loads into: its own key, unless a source names a table several documents share."""
-    if isinstance(source, (PdfSource, BwbSource)) and source.raw_table is not None:
+    if isinstance(source, (PdfSource, HtmlSource, BwbSource)) and source.raw_table is not None:
         return source.raw_table
     return source_key
 
@@ -484,8 +509,101 @@ def pdf_tables(data: bytes) -> list[list[str]]:
     return pages
 
 
-def _printed_version(source: PdfSource, pattern: str, pages: list[str]) -> str:
-    matches = [m.group(1) for page in pages for m in re.finditer(pattern, page, re.MULTILINE)]
+_HTML_BLOCKS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "br",
+        "dd",
+        "div",
+        "dl",
+        "dt",
+        "figcaption",
+        "figure",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "li",
+        "main",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "td",
+        "th",
+        "tr",
+        "ul",
+    }
+)
+_HTML_SKIP = frozenset({"script", "style", "noscript", "svg", "nav"})
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _HTML_SKIP:
+            self._skip += 1
+            return
+        if tag in _HTML_BLOCKS:
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _HTML_SKIP:
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag in _HTML_BLOCKS:
+            self._parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip == 0:
+            self._parts.append(data)
+
+    def text(self) -> str:
+        lines = [" ".join(line.split()) for line in "".join(self._parts).split("\n")]
+        return "\n".join(line for line in lines if line)
+
+
+def html_text(data: bytes) -> str:
+    """The HTML's visible text, with block boundaries kept as line breaks.
+
+    A lokaleregelgeving regulation page also carries a table of contents and an explanatory-notes section, both of
+    which repeat article headings; they are removed before extraction so they do not duplicate provisions or mix
+    commentary into law.
+    """
+    html = data.decode("utf-8", errors="replace")
+    main = re.search(r"<main\b[^>]*>(.*)</main>", html, flags=re.DOTALL | re.IGNORECASE)
+    body = main.group(1) if main is not None else html
+    body = re.sub(
+        r"<h2>Inhoudsopgave</h2>.*?(?=<section\b[^>]*\bid=\"intitule\")",
+        "",
+        body,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    body = re.sub(r'<section\b[^>]*id="nota-toelichting"[^>]*>.*', "", body, flags=re.DOTALL | re.IGNORECASE)
+    parser = _HtmlText()
+    parser.feed(body)
+    parser.close()
+    return parser.text()
+
+
+def html_pages(data: bytes) -> list[str]:
+    """An HTML page as one extracted-text page, the shape document splitters read."""
+    return [html_text(data)]
+
+
+def _printed_version(source: PdfSource | HtmlSource, pattern: str, texts: list[str]) -> str:
+    matches = [m.group(1) for text in texts for m in re.finditer(pattern, text, re.MULTILINE)]
     if len(matches) != 1:
         raise ValueError(f"{source.url}: version_pattern matched {len(matches)} times, expected exactly once")
     return matches[0]
@@ -533,6 +651,12 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
                 }
             ).encode()
             return Download(data=data, data_extension="pdf", metadata=metadata, data_url=url)
+        case HtmlSource(url=url):
+            data = fetcher.get(url)
+            html = data.decode("utf-8", errors="replace")
+            printed = _printed_version(source, source.version_pattern, [html])
+            metadata = json.dumps({"printed_version": printed}).encode()
+            return Download(data=data, data_extension="html", metadata=metadata, data_url=url)
         case HalJsonApiSource(
             url=url, title=title, publisher=publisher, version_field=version_field, page_size=page_size
         ):
@@ -700,6 +824,15 @@ def _parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
                 source_version=_pdf_version(source, doc),
                 source_url=url,
             )
+        case HtmlSource(url=url, title=title, publisher=publisher):
+            return SourceMetadata(
+                title=title,
+                publisher=publisher,
+                description=None,
+                license=None,
+                source_version=_html_version(source, doc),
+                source_url=url,
+            )
         case HalJsonApiSource():
             return SourceMetadata(
                 title=doc["title"],
@@ -747,15 +880,22 @@ def _parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
             )
 
 
+def _printed_date(printed: str, version_format: str, version_locale: str) -> date:
+    if version_locale == "nl":
+        printed = _DUTCH_MONTH.sub(lambda match: _DUTCH_MONTHS[match.group(1)], printed)
+    return datetime.strptime(printed, version_format).date()
+
+
 def _pdf_version(source: PdfSource, doc: dict[str, str]) -> date:
     if source.version_from == "pdf_mod_date":
         return date.fromisoformat(doc["pdf_mod_date"])
     if source.version_format is None:
         raise ValueError(f"{source.url}: a printed version needs version_format")
-    printed = doc["printed_version"]
-    if source.version_locale == "nl":
-        printed = _DUTCH_MONTH.sub(lambda match: _DUTCH_MONTHS[match.group(1)], printed)
-    return datetime.strptime(printed, source.version_format).date()
+    return _printed_date(doc["printed_version"], source.version_format, source.version_locale)
+
+
+def _html_version(source: HtmlSource, doc: dict[str, str]) -> date:
+    return _printed_date(doc["printed_version"], source.version_format, source.version_locale)
 
 
 @dataclass(frozen=True)
@@ -806,6 +946,10 @@ def iter_rows(source: Source, data: bytes) -> Iterator[RawRow]:
             if marked is not None:
                 record["lines"] = marked[n - 1]
             yield RawRow(record=record, geometry=None)
+        return
+    if source.format == "html":
+        for n, text in enumerate(html_pages(data), 1):
+            yield RawRow(record={"page": n, "text": text}, geometry=None)
         return
     if isinstance(source, EpOnlineSource):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:

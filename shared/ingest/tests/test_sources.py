@@ -14,6 +14,7 @@ from policyhuis_ingest.source_types import (
     CsvDownloadSource,
     EpOnlineSource,
     HalJsonApiSource,
+    HtmlSource,
     PdfSource,
     RawRow,
     SocrataSource,
@@ -593,3 +594,48 @@ def test_zip_csv_records_field_projection_in_row_filter() -> None:
     meta = parse_metadata(source, download(source, FakeFetcher({VBO_ZIP_URL: data})).metadata)
 
     assert meta.row_filter == "columns: Identificatie, Ligtinbuurtid"
+
+
+HTML_URL = "https://lokaleregelgeving.overheid.nl/CVDR706038"
+HTML = HtmlSource(
+    kind="html",
+    url=HTML_URL,
+    title="Huisvestingsverordening Amsterdam 2024",
+    publisher="Gemeente Amsterdam",
+    version_pattern=r'name="DCTERMS.modified"[^>]*content="(\d{4}-\d{2}-\d{2})"',
+    version_format="%Y-%m-%d",
+    format="html",
+    raw_table="document_pages",
+)
+
+
+def test_html_version_is_read_from_the_html_source() -> None:
+    data = (
+        b'<html><head><meta name="DCTERMS.modified" content="2026-01-01"></head>'
+        b"<body><main><h3>Artikel 1 Definities</h3><p>Tekst.</p></main></body></html>"
+    )
+    downloaded = download(HTML, FakeFetcher({HTML_URL: data}))
+    meta = parse_metadata(HTML, downloaded.metadata)
+    assert downloaded.data_extension == "html"
+    assert meta.source_version == date(2026, 1, 1)
+    assert meta.title == "Huisvestingsverordening Amsterdam 2024"
+    assert meta.source_url == HTML_URL
+
+
+def test_html_rows_are_extracted_text_pages() -> None:
+    data = (
+        b"<html><body><main><h3>Artikel 1 Definities</h3>"
+        b"<p>In deze verordening.</p></main><script>bad()</script></body></html>"
+    )
+    rows = parse_rows(HTML, data)
+    assert len(rows) == 1
+    assert rows[0].record["page"] == 1
+    text = str(rows[0].record["text"])
+    assert "Artikel 1 Definities" in text
+    assert "In deze verordening." in text
+    assert "bad()" not in text
+    assert rows[0].geometry is None
+
+
+def test_html_raw_table_is_the_named_shared_table() -> None:
+    assert raw_table("huisvestingsverordening_amsterdam_2024", HTML) == "document_pages"
