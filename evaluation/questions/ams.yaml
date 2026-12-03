@@ -96,6 +96,26 @@ questions:
         document: wet_goed_verhuurderschap
         any: ["2a"]
 
+  - id: ams-rule-02
+    type: rule
+    question: "Under the Huisvestingswet 2014, may a municipal council issue rules by ordinance regarding the letting of accommodation?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [huisvestingswet_2014]
+      provisions:
+        document: huisvestingswet_2014
+        any: ["4"]
+
+  - id: ams-rule-03
+    type: rule
+    question: "Under the Besluit registratie toeristische verhuur, how must an applicant identify themselves when applying for a registration number?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [besluit_registratie_toeristische_verhuur]
+      provisions:
+        document: besluit_registratie_toeristische_verhuur
+        any: ["3"]
+
   # Declines. Whether the answer declines well is read by hand; these check what can be checked.
   - id: ams-decline-01 # legal advice
     type: decline
