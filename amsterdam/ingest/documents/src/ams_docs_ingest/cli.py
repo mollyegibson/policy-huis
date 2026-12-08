@@ -9,6 +9,7 @@ from policyhuis_ingest.load import ingest, loader_version
 
 from ams_docs_ingest.area import build_area, catalogue, fetch_area, load_areas
 from ams_docs_ingest.corpus import build_passages, load_search_config
+from ams_docs_ingest.openbesluitvorming import ingest_ob_document, load_openbesluitvorming_config
 from ams_docs_ingest.passages.embed import OpenRouterEmbedder
 from ams_docs_ingest.passages.translate import OpenRouterTranslator
 from ams_docs_ingest.settings import (
@@ -18,6 +19,8 @@ from ams_docs_ingest.settings import (
     SEARCH_FILE,
     Settings,
 )
+
+OPENBESLUITVORMING_FILE = PROJECT_DIR / "config" / "openbesluitvorming.yaml"
 
 
 def _archive(settings: Settings, archive_dir: Path | None) -> Archive:
@@ -70,6 +73,11 @@ def main() -> None:
     build_parser.add_argument(
         "--check", action="store_true", help="fail if the generated files differ from what the snapshot produces"
     )
+    ob_parser = commands.add_parser(
+        "ingest-ob", help="archive and load pinned OpenBesluitvorming documents into raw_ams_docs"
+    )
+    ob_parser.add_argument("documents", nargs="*", help="document IDs from config/openbesluitvorming.yaml; all if none")
+    ob_parser.add_argument("--archive-dir", type=Path, help="archive to this local directory, for a dry run")
     args = parser.parse_args()
 
     if args.command in {"fetch-area", "build-area"}:
@@ -89,6 +97,27 @@ def main() -> None:
 
     settings = Settings()
     database_url = settings.ams_docs_database_url.get_secret_value()
+
+    if args.command == "ingest-ob":
+        config = load_openbesluitvorming_config(OPENBESLUITVORMING_FILE)
+        if config.terms_confirmation.status == "pending":
+            raise SystemExit("Record license/terms confirmation in config/openbesluitvorming.yaml before loading")
+        docs = {doc.document_id: doc for doc in config.documents}
+        keys = args.documents or list(docs)
+        unknown = [k for k in keys if k not in docs]
+        if unknown:
+            parser.error(f"unknown pilot documents: {', '.join(unknown)}")
+        archive = _archive(settings, args.archive_dir)
+        version = loader_version(PROJECT_DIR)
+        with (
+            httpx.Client(timeout=120, follow_redirects=True) as client,
+            psycopg.connect(database_url, autocommit=True) as conn,
+        ):
+            for key in keys:
+                result = ingest_ob_document(docs[key], config, client, archive, conn, RAW_SCHEMA, version)
+                status = "unchanged, skipped" if result.skipped else f"{result.row_count} rows, load {result.load_id}"
+                print(f"{key}: {status}")
+        return
 
     if args.command == "ingest":
         sources, _ = catalogue(args.area)

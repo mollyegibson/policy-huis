@@ -39,11 +39,16 @@ class Splitter:
     passages: Callable[[Sequence[Mapping[str, Any]], str], list[Passage]]
 
 
+def _page_passages_by_page(rows: Sequence[Mapping[str, Any]], title: str) -> list[Passage]:
+    return [Passage(f"p{row['page']}", None, title, title, str(row["text"]), index) for index, row in enumerate(rows)]
+
+
 SPLITTERS: dict[str, Splitter] = {
     "housing_ordinance": Splitter("document_pages", _page_passages(housing_ordinance.passages)),
     "woningbouwplan": Splitter("document_pages", woningbouwplan.passages),
     "huurcommissie_beleidsboek": Splitter("document_pages", _page_passages(huurcommissie_beleidsboek.passages)),
     "council_document": Splitter("document_pages", _page_passages(council_document.passages)),
+    "council_document_pages": Splitter("document_pages", _page_passages_by_page),
     "law": Splitter("bwb_articles", lambda rows, _title: law.passages(rows)),
 }
 
@@ -55,7 +60,14 @@ class CorpusEntry(BaseModel):
 
     document_type: Literal["law", "report", "reference"]
     description: str = Field(min_length=1)
-    splitter: Literal["housing_ordinance", "woningbouwplan", "huurcommissie_beleidsboek", "council_document", "law"]
+    splitter: Literal[
+        "housing_ordinance",
+        "woningbouwplan",
+        "huurcommissie_beleidsboek",
+        "council_document",
+        "council_document_pages",
+        "law",
+    ]
 
     @field_validator("description")
     @classmethod

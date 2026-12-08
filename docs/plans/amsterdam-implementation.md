@@ -246,9 +246,15 @@ generated files reproducible, and `build-area --check` fails when they drift fro
 |---|---|---|---|
 | Huisvestingsverordening Amsterdam 2024 | Gemeente Amsterdam | law | Amsterdam's housing ordinance; the first rule-plus-data pair's legal text |
 | Woningbouwplan | Gemeente Amsterdam | report | Housing construction plan; targets and locations |
-| Wonen in Amsterdam | Gemeente Amsterdam | report | Housing in Amsterdam reports |
+| Wonen in Amsterdam | Gemeente Amsterdam | report | Housing in Amsterdam reports; OpenResearch factsheets are CC BY-NC-SA (attribution, non-commercial, share-alike), including the WiA 2025 woningmarkt factsheet (`https://openresearch.amsterdam/nl/page/135067/factsheet-wonen-in-amsterdam-wia-2025-%E2%80%93-woningmarkt`). Do not load until a project decision confirms NC/SA-compatible use for PolicyHuis ingest/display and that decision is recorded in-repo (scope, attribution, distribution terms). |
 | Council documents | Gemeente Amsterdam / Open Raadsinformatie | reference | For policy-staff questions; check reuse terms |
 | Beleidsboek Woningwaardering zelfstandige/onzelfstandige woonruimte | Huurcommissie | reference | Loaded (juli 2026, CC0 site terms); versioned PDFs split by numbered headings/bijlagen; dense bijlage tables lossy in plain text |
+
+**Recommended next actions (Wonen in Amsterdam, human):**
+
+1. Review and confirm the draft decision in `docs/decisions/wonen-in-amsterdam-license.md` (project-owner confirmation, non-commercial use, attribution, and share-alike handling for distributed excerpts/adaptations). Record confirmer/date before any load.
+2. If NC/SA is not compatible, request a CC BY 4.0 copy or written permission from O&S/Gemeente Amsterdam (WiA publication owner) for the specific factsheet(s).
+3. After a recorded clearance/decision: pilot one declared factsheet (archive raw PDF, manifest row/hash, smoke-test extraction/splitting, measure pages/embedding cost), then load as `report`/`reference` in `ams-docs` with clear attribution and recorded license terms.
 
 Corpus membership, each document's type, description and splitter live in `config/corpus.yaml`. Descriptions are worded from the document itself and hold no digits.
 

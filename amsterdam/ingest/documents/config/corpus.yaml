@@ -123,3 +123,56 @@ huurcommissie_beleidsboek_onzelfstandige_woonruimte:
     Huurcommissie policy book explaining how the points system for non-self-contained dwellings is applied in rent
     assessment procedures, including scoring rules and procedures.
   splitter: huurcommissie_beleidsboek
+
+# OpenBesluitvorming: council information letters selected for housing-policy questions.
+ams_council_monitor_prestatieafspraken:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter reporting monitoring results for housing-corporation performance agreements,
+    covering social housing stock, construction, sustainability and affordability.
+  splitter: council_document_pages
+
+ams_council_rib_doorstroom_sociale_huur:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter answering council questions about social-rent allocation, pass-through and
+    income distribution among social tenants.
+  splitter: council_document_pages
+
+ams_council_rib_voorrangsregels_pilot:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter on a pilot for priority rules and related measures in social housing
+    allocation.
+  splitter: council_document_pages
+
+ams_council_bijlage_doorstroomoffensief_passend_wonen:
+  document_type: reference
+  description: >-
+    Annex to an Amsterdam council information letter on progress of the pass-through offensive for suitable housing.
+  splitter: council_document_pages
+
+ams_council_rib_nieuwbouwopslag_middenhuur:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter on applying the new-build surcharge in middle-rent pricing.
+  splitter: council_document_pages
+
+ams_council_rib_dilemmas_volkshuisvesting:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter on dilemmas in public housing policy.
+  splitter: council_document_pages
+
+ams_council_rib_handhaving_wonen:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter reporting housing enforcement results.
+  splitter: council_document_pages
+
+ams_council_rib_volksinitiatief_sociale_huur:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter on a compromise proposal following a citizens initiative for fair chances in
+    social housing allocation.
+  splitter: council_document_pages

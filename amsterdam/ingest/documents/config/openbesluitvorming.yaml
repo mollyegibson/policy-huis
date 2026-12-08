@@ -1,0 +1,96 @@
+# Pinned OpenBesluitvorming entities for Amsterdam council documents.
+# Selection is declared here (not a live search query) so ingest is reproducible.
+# Before load: record confirmer/date for the license evidence and confirm current API/PDF scope.
+
+terms_confirmation:
+  status: evidence_found # record confirmer before load
+  confirmed_by: null
+  confirmed_at: null
+  reference: "https://data.overheid.nl/dataset/openbesluitvorming-nl"
+  license: "CC-0 (1.0)"
+  scope: "Ingest selected Amsterdam council PDFs/metadata from OpenBesluitvorming into PolicyHuis corpus with citation/attribution."
+  notes:
+    - "data.overheid.nl registers OpenBesluitvorming.nl as CC-0 (1.0), Open State Foundation (checked 2026-12-07)."
+    - "Confirm CC0 covers the current API responses and original-file downloads used by this pilot."
+    - "Prefer text/PDF entities; do not ingest images/video unless license is explicit per item."
+
+documents:
+  - entity_id: "document:notubiz:gemeente:amsterdam:17731989"
+    entity_type: Document
+    why: "Council information letter with Amsterdam housing-corporation performance-agreement monitoring results; relevant to social housing supply and policy follow-up."
+    document_id: ams_council_monitor_prestatieafspraken
+    title: "Raadsinformatiebrief Monitor Prestatieafspraken resultaten over 2025.pdf"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17731989"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17731989/1-2026-11-12T16_30_25/09012f9781de4e2d.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17731936"
+    entity_type: Document
+    why: "Council information letter on social-rent allocation and pass-through policy questions; relevant to housing eligibility and stock use."
+    document_id: ams_council_rib_doorstroom_sociale_huur
+    title: "RIB afdoening toezegging Pels aan Havelaar 30 september 2026.pdf"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17731936"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17731936/1-2026-11-12T16_16_26/09012f9781de4f7f.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17732010"
+    entity_type: Document
+    why: "Council information letter on priority rules pilot and measures; relevant to social housing allocation policy."
+    document_id: ams_council_rib_voorrangsregels_pilot
+    title: "Raadsinformatiebrief voorrangsregels pilot en maatregelen.pdf"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17732010"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17732010/1-2026-11-12T16_30_33/09012f9781e17b76.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17731941"
+    entity_type: Document
+    why: "Annex to council information letter on progress of the pass-through offensive for suitable housing; relevant to housing mobility and allocation."
+    document_id: ams_council_bijlage_doorstroomoffensief_passend_wonen
+    title: "Bijlage Raadsinformatiebrief Voortgang Doorstroomoffensief Passend Wonen 20260109 (2).pdf"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17731941"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17731941/1-2026-11-12T16_16_28/09012f9781de4f1b.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17731994"
+    entity_type: Document
+    why: "Council information letter on applying the new-build surcharge in middle-rent pricing; relevant to middle-rent policy."
+    document_id: ams_council_rib_nieuwbouwopslag_middenhuur
+    title: "Raadsinformatiebrief toepassing 10% nieuwbouwopslag bij middenhuur"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17731994"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17731994/1-2026-11-12T16_17_12/09012f9781dcd6aa.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17790744"
+    entity_type: Document
+    why: "Council information letter on dilemmas in public housing policy; relevant to housing supply and allocation trade-offs."
+    document_id: ams_council_rib_dilemmas_volkshuisvesting
+    title: "Raadsinformatiebrief dilemma's in de volkshuisvesting"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17790744"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17790744/1-2026-11-18T15_39_21/Raadsinformatiebrief dilemma_s in de volkshuisvesting.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17352226"
+    entity_type: Document
+    why: "Council information letter reporting housing enforcement results; relevant to housing regulation enforcement."
+    document_id: ams_council_rib_handhaving_wonen
+    title: "Raadsinformatiebrief resultaten handhaving wonen 2025.pdf"
+    organization: Amsterdam
+    date: "2026-09-16"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17352226"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17352226/1-2026-09-04T11_00_53/09012f9781d22c0f.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:15962558"
+    entity_type: Document
+    why: "Council information letter on a compromise proposal following a citizens initiative for fair chances in social housing."
+    document_id: ams_council_rib_volksinitiatief_sociale_huur
+    title: "Raadsinformatiebrief voorstel uitwerking compromis Volksinitiatief.pdf"
+    organization: Amsterdam
+    date: "2025-09-24"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:15962558"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/15962558/1-2025-09-15T12_23_20/09012f97817f039a.pdf"

@@ -139,6 +139,13 @@ questions:
       tools: [ams_docs_search_policy]
       documents: [woningbouwplan_jaarrapportage_2025]
 
+  - id: ams-report-03
+    type: report
+    question: "According to Amsterdam's performance agreements monitor, how did the social rental housing stock change in 2025?"
+    expect:
+      tools: [ams_docs_search_policy]
+      documents: [ams_council_monitor_prestatieafspraken]
+
   # Declines. Whether the answer declines well is read by hand; these check what can be checked.
   - id: ams-decline-01 # legal advice
     type: decline
