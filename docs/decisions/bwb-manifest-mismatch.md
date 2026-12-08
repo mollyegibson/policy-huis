@@ -50,3 +50,20 @@ Re-add the five to `areas.yaml` only when one of these holds:
 3. Another source publishes a verifiable hash for the files.
 
 Do not add a trust-on-first-use hash or otherwise bypass verification.
+
+## Report to KOOP
+
+Send this through `https://www.overheid.nl/contact?subject=wetten_overheid_nl`:
+
+> The manifests for five regulations publish a `hashcode` and `size` that do not match the state files the
+> repository serves, so a client that verifies the published hash cannot load them:
+>
+> - `BWBR0006656` — manifest 2,307 bytes, served 15,859 bytes
+> - `BWBR0006657` — manifest 1,609 bytes, served 8,602 bytes
+> - `BWBR0037891` — manifest 3,466 bytes, served 32,917 bytes (also `2016-07-01_0`: 3,410 vs 29,644)
+> - `BWBR0028053` — manifest 2,857 bytes, served 24,116 bytes
+> - `BWBR0039181` — manifest 2,500 bytes, served 15,473 bytes
+>
+> The SHA-512 mismatches for every state, and the `/xml/` result endpoint returns the same stale metadata. Could
+> the manifests be regenerated from the current state files, or the current state files republished to match the
+> manifests?
