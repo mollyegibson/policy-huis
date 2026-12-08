@@ -176,3 +176,66 @@ ams_council_rib_volksinitiatief_sociale_huur:
     Amsterdam council information letter on a compromise proposal following a citizens initiative for fair chances in
     social housing allocation.
   splitter: council_document_pages
+
+ams_council_rib_hvv_2027:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter on proposed changes to the Housing Ordinance taking effect the following
+    calendar year.
+  splitter: council_document_pages
+
+ams_council_rib_studentenwoningen_subsidie:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter on opening the subsidy scheme for non-self-contained student housing.
+  splitter: council_document_pages
+
+ams_council_bijlage_handhaving_wonen:
+  document_type: reference
+  description: >-
+    Annex to the Amsterdam council information letter on housing enforcement results, with signals, enforcement
+    actions and collections by district.
+  splitter: council_document_pages
+
+ams_council_rib_erfpachtvoorwaarden_2025:
+  document_type: reference
+  description: >-
+    Amsterdam council information letter reporting supervision and enforcement of leasehold conditions, including
+    self-occupancy compliance.
+  splitter: council_document_pages
+
+ams_council_nota_beantwoording_hvv_2027:
+  document_type: reference
+  description: >-
+    Amsterdam response note to council questions about proposed changes to the Housing Ordinance.
+  splitter: council_document_pages
+
+ams_council_evaluatie_voorrangsregelingen:
+  document_type: report
+  description: >-
+    Evaluation of Amsterdam social-rent priority rules, covering allocation outcomes and policy recommendations.
+  splitter: council_document_pages
+
+ams_council_raadsvoordracht_hvv_2027:
+  document_type: reference
+  description: >-
+    Amsterdam council proposal amending the Housing Ordinance, setting out the substantive changes put to the council.
+  splitter: council_document_pages
+
+ams_council_aanwijzingsbesluit_vakantieverhuur_helmersbuurt:
+  document_type: reference
+  description: >-
+    Design designation decision limiting holiday rental in the Helmersbuurt to a maximum number of nights.
+  splitter: council_document_pages
+
+ams_council_toelichting_vakantieverhuur_helmersbuurt:
+  document_type: reference
+  description: >-
+    Further substantiation and figures supporting stricter holiday-rental rules in the Helmersbuurt.
+  splitter: council_document_pages
+
+ams_council_uitspraak_bb_quota:
+  document_type: reference
+  description: >-
+    Amsterdam court ruling on the reduction of the bed-and-breakfast quota for short-term rental.
+  splitter: council_document_pages

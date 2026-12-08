@@ -94,3 +94,103 @@ documents:
     date: "2025-09-24"
     source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:15962558"
     pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/15962558/1-2025-09-15T12_23_20/09012f97817f039a.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17041179"
+    entity_type: Document
+    why: "Council information letter on proposed changes to the Housing Ordinance (HVV) taking effect 1 January 2027."
+    document_id: ams_council_rib_hvv_2027
+    title: "Raadsinformatiebrief - HVV per 1 januari 2027.pdf"
+    organization: Amsterdam
+    date: "2026-06-17"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17041179"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17041179/1-2026-06-05T10_37_11/09012f9781c0af36.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17731950"
+    entity_type: Document
+    why: "Council information letter on opening the subsidy scheme for non-self-contained student housing."
+    document_id: ams_council_rib_studentenwoningen_subsidie
+    title: "Raadsinformatiebrief subsidieregeling onzelfstandige studentenwoningen"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17731950"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17731950/1-2026-11-12T16_16_36/09012f9781de4ee9.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17352225"
+    entity_type: Document
+    why: "Annex to the council information letter on housing enforcement results, with signals, enforcement actions and collections by district."
+    document_id: ams_council_bijlage_handhaving_wonen
+    title: "Bijlage bij de raadsinformatiebrief resultaten handhaving wonen 2025.pdf"
+    organization: Amsterdam
+    date: "2026-09-16"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17352225"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17352225/1-2026-09-03T16_22_29/09012f9781d22c10.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17255777"
+    entity_type: Document
+    why: "Council information letter reporting 2025 supervision and enforcement of leasehold conditions, including self-occupancy compliance."
+    document_id: ams_council_rib_erfpachtvoorwaarden_2025
+    title: "BIJLAGE 1 Raadsinformatiebrief rapportage 2025 inzake naleving erfpachtvoorwaarden.pdf"
+    organization: Amsterdam
+    date: "2026-08-19"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17255777"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17255777/1-2026-08-07T09_13_25/09012f9781cc370b.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17856760"
+    entity_type: Document
+    why: "Response note to council questions about proposed changes to the Housing Ordinance (HVV) taking effect 1 January 2027."
+    document_id: ams_council_nota_beantwoording_hvv_2027
+    title: "Nota van Beantwoording – Wijziging Huisvestingsverordening Amsterdam 2027.pdf"
+    organization: Amsterdam
+    date: "2026-12-09"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17856760"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17856760/1-2026-12-01T15_48_36/09012f9781df06d7.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17732008"
+    entity_type: Document
+    why: "Evaluation of Amsterdam social-rent priority rules, relevant to allocation policy and the housing ordinance."
+    document_id: ams_council_evaluatie_voorrangsregelingen
+    title: "1. Evaluatie voorrangsregelingen Amsterdam definitief.pdf"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17732008"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17732008/1-2026-11-12T16_17_21/09012f9781e1e3b3.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17732034"
+    entity_type: Document
+    why: "Council proposal amending the Housing Ordinance per 1 January 2027, setting out the substantive changes put to the council."
+    document_id: ams_council_raadsvoordracht_hvv_2027
+    title: "Raadsvoordracht HVV per 1 januari 2027"
+    organization: Amsterdam
+    date: "2026-11-25"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17732034"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17732034/2-2026-11-12T16_29_24/09012f9781de4ecb.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17861798"
+    entity_type: Document
+    why: "Design designation decision limiting holiday rental in the Helmersbuurt to a maximum number of nights, exercising the Housing Ordinance delegation."
+    document_id: ams_council_aanwijzingsbesluit_vakantieverhuur_helmersbuurt
+    title: "Ontwerp aanwijzingsbesluit 15 nachten vakantieverhuur Helmersbuurt"
+    organization: Amsterdam
+    date: "2026-12-09"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17861798"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17861798/1-2026-12-02T14_18_59/Ontwerp%20aanwijzingsbesluit%2015%20nachten%20vakantieverhuur%20Helmersbuurt.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17861799"
+    entity_type: Document
+    why: "Further substantiation and figures supporting stricter holiday-rental rules in the Helmersbuurt."
+    document_id: ams_council_toelichting_vakantieverhuur_helmersbuurt
+    title: "Nadere toelichting en cijfers voor escalatie regels vakantieverhuur Helmersbuurt"
+    organization: Amsterdam
+    date: "2026-12-09"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17861799"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17861799/2-2026-12-02T14_19_14/Nadere%20toelichting%20en%20cijfers%20voor%20escalatie%20regels%20vakantieverhuur%20Helmersbuurt.pdf"
+
+  - entity_id: "document:notubiz:gemeente:amsterdam:17870906"
+    entity_type: Document
+    why: "Amsterdam court ruling on the reduction of the bed-and-breakfast quota, relevant to short-term rental policy."
+    document_id: ams_council_uitspraak_bb_quota
+    title: "Bijlage I Rb Amsterdam 20 okt 2026Uitspraak inzake verlaging BB quota"
+    organization: Amsterdam
+    date: "2026-12-09"
+    source_url: "https://openbesluitvorming.nl/api/entities/document:notubiz:gemeente:amsterdam:17870906"
+    pdf_url: "https://fsn1.your-objectstorage.com/woozi-dev/documents/notubiz/gemeente/amsterdam/17870906/1-2026-12-03T14_01_23/Bijlage%20I%20Rb%20Amsterdam%2020%20okt%202026Uitspraak%20inzake%20verlaging%20BB%20quota.pdf"
