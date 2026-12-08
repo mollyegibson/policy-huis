@@ -12,7 +12,15 @@ from policyhuis_ingest.testing import FakeFetcher, pdf
 from pydantic import ValidationError
 
 from ams_docs_ingest.corpus import SPLITTERS, CorpusEntry, build_passages, load_corpus, load_search_config
-from ams_docs_ingest.settings import CORPUS_FILE, CORPUS_SCHEMA, RAW_SCHEMA, SEARCH_FILE, SOURCES_FILE
+from ams_docs_ingest.openbesluitvorming import load_openbesluitvorming_config
+from ams_docs_ingest.settings import (
+    CORPUS_FILE,
+    CORPUS_SCHEMA,
+    PROJECT_DIR,
+    RAW_SCHEMA,
+    SEARCH_FILE,
+    SOURCES_FILE,
+)
 from tests.fixtures import BWB_ID, ORDINANCE_PAGES, law_responses
 
 
@@ -151,14 +159,22 @@ def test_building_passages_from_a_table_the_document_did_not_fill_fails_loudly(
         )
 
 
+def openbesluitvorming_documents() -> set[str]:
+    config = load_openbesluitvorming_config(PROJECT_DIR / "config" / "openbesluitvorming.yaml")
+    return {document.document_id for document in config.documents}
+
+
 def test_every_document_in_the_corpus_is_a_source() -> None:
-    assert set(load_corpus(CORPUS_FILE)) <= set(load_sources(SOURCES_FILE))
+    declared = set(load_sources(SOURCES_FILE)) | openbesluitvorming_documents()
+    assert set(load_corpus(CORPUS_FILE)) <= declared
 
 
 def test_every_corpus_entry_reads_the_raw_table_its_source_loads_into() -> None:
     sources = load_sources(SOURCES_FILE)
+    ob_documents = openbesluitvorming_documents()
     for key, entry in load_corpus(CORPUS_FILE).items():
-        assert SPLITTERS[entry.splitter].raw_table == raw_table(key, sources[key]), key
+        expected = "document_pages" if key in ob_documents else raw_table(key, sources[key])
+        assert SPLITTERS[entry.splitter].raw_table == expected, key
 
 
 def test_passages_come_from_the_loaded_pages_with_the_manifest_s_version(migrated_url: str, tmp_path: Path) -> None:

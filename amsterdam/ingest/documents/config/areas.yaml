@@ -17,6 +17,16 @@ wonen:
   as_of: 2026-12-02
   subject: housing, real estate and construction law
   exclude:
+    # The repository's manifests for these five regulations publish a hashcode and size that do not match the state
+    # files it serves (the manifest says 1.6-3.5 KB, the repository serves 8.6-32.9 KB, and the SHA-512 mismatches
+    # for every state), so the loader cannot verify them. Excluded until KOOP republishes the manifests; see
+    # docs/plans/amsterdam-implementation.md risk 8.
+    bwb_ids:
+      - BWBR0006656
+      - BWBR0006657
+      - BWBR0037891
+      - BWBR0028053
+      - BWBR0039181
     # Independent regulatory bodies and policy rules state how an agency applies the law, not the law itself.
     # Caribbean instruments do not apply in Amsterdam.
     types:
