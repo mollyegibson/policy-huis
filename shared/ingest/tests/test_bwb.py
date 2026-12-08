@@ -114,7 +114,14 @@ def test_a_named_expression_loads_that_state() -> None:
 
 
 def test_a_state_whose_hash_does_not_match_the_manifest_is_refused() -> None:
+    same_size = NEW_DATA.replace(b"huurcontract", b"huurcontrakt")
+    assert len(same_size) == len(NEW_DATA)
     with pytest.raises(ValueError, match="hashes to"):
+        download(SOURCE, fetcher_for(same_size))
+
+
+def test_a_state_whose_size_does_not_match_the_manifest_is_refused() -> None:
+    with pytest.raises(ValueError, match="bytes, not the manifest's"):
         download(SOURCE, fetcher_for(NEW_DATA + b"\n"))
 
 
@@ -136,6 +143,7 @@ def test_the_manifest_gives_each_state_its_dates_and_its_hash() -> None:
         hashlib.sha512(NEW_DATA).hexdigest(),
         hashlib.sha512(OLD_DATA).hexdigest(),
     ]
+    assert [s.size for s in states] == [len(NEW_DATA), len(OLD_DATA)]
 
 
 def test_a_manifest_that_is_not_a_regulation_is_refused() -> None:
@@ -176,6 +184,30 @@ def test_a_state_without_articles_is_refused_rather_than_loaded_empty() -> None:
     empty = b'<toestand bwb-id="BWBR0000001" inwerkingtreding="2026-01-01"><wetgeving /></toestand>'
     with pytest.raises(ValueError, match="holds no articles"):
         parse_rows(SOURCE, empty)
+
+
+def test_a_single_article_regulation_is_read_as_article_one() -> None:
+    data = f"""<?xml version="1.0" encoding="UTF-8"?>
+<toestand bwb-id="{BWB_ID}" inwerkingtreding="2026-01-01">
+  <wetgeving soort="ministeriele-regeling">
+    <intitule>Besluit van een datum (Voorbeeldbesluit)</intitule>
+    <regeling>
+      <enig-artikel bwb-ng-variabel-deel="/Enig-artikel" inwerking="2026-01-01">
+        <al>De huurprijs wordt vastgesteld op de huurprijs van het vorige jaar.</al>
+      </enig-artikel>
+    </regeling>
+  </wetgeving>
+</toestand>""".encode()
+
+    (row,) = parse_rows(SOURCE, data)
+
+    assert row.record["article"] == "Artikel 1"
+    assert row.record["number"] == "1"
+    assert row.record["heading"] == "Artikel 1"
+    assert row.record["path"] == "/Enig-artikel"
+    assert row.record["ancestors"] == []
+    assert row.record["lids"] == []
+    assert row.record["text"] == "De huurprijs wordt vastgesteld op de huurprijs van het vorige jaar."
 
 
 def test_a_regulation_loads_into_its_own_table_unless_it_names_a_shared_one() -> None:

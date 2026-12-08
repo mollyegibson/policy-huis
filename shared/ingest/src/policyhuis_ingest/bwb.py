@@ -61,6 +61,7 @@ class State:
     in_force_from: date
     in_force_to: date
     sha512: str
+    size: int | None
     file_name: str
 
 
@@ -144,6 +145,7 @@ def parse_manifest(data: bytes) -> tuple[str, list[State]]:
             raise ValueError("the manifest holds an expression without a label or metadata")
         xml = next((m for m in expression.findall("manifestation") if m.get("label") == "xml"), None)
         hashcode = xml.findtext("metadata/hashcode") if xml is not None else None
+        size = xml.findtext("metadata/size") if xml is not None else None
         item = xml.find("item") if xml is not None else None
         if hashcode is None or item is None or item.get("label") is None:
             raise ValueError(f"the manifest's expression {label} holds no XML manifestation")
@@ -153,6 +155,7 @@ def parse_manifest(data: bytes) -> tuple[str, list[State]]:
                 in_force_from=_date(metadata, "datum_inwerkingtreding"),
                 in_force_to=_date(metadata, "einddatum"),
                 sha512=hashcode.strip(),
+                size=int(size) if size is not None and size.strip() else None,
                 file_name=str(item.get("label")),
             )
         )
@@ -186,7 +189,16 @@ def select_state(states: list[State], latest: str, wanted: str) -> State:
 
 
 def verify_state(state: State, data: bytes) -> None:
-    """Refuse a state whose bytes do not hash to the SHA-512 its manifest published."""
+    """Refuse a state whose bytes do not match the size and SHA-512 its manifest published.
+
+    The size is checked first because a stale manifest usually disagrees on both, and naming the byte counts says
+    more about which side is wrong than the two hashes do.
+    """
+    if state.size is not None and len(data) != state.size:
+        raise ValueError(
+            f"{state.label}: the downloaded state is {len(data)} bytes, not the manifest's {state.size}; "
+            "the manifest and the file the repository serves disagree"
+        )
     digest = hashlib.sha512(data).hexdigest()
     if digest != state.sha512:
         raise ValueError(f"{state.label}: the downloaded state hashes to {digest}, not the manifest's {state.sha512}")
@@ -215,6 +227,10 @@ def _blocks(element: ET.Element) -> list[str]:
 def _article(element: ET.Element, ancestors: list[Division]) -> Article:
     label = element.get("label") or ""
     number = element.findtext("kop/nr") or label.removeprefix("Artikel ").strip()
+    if element.tag == "enig-artikel":
+        # A one-article regulation has no <kop>; it is cited as article 1.
+        number = number or "1"
+        label = label or f"Artikel {number}"
     heading = " ".join(part for part in (label.strip(), (element.findtext("kop/titel") or "").strip()) if part)
     in_force = element.get("inwerking")
     lids = [
@@ -264,7 +280,8 @@ def parse_state(data: bytes) -> StateDocument:
     """A state's XML as its regulation, its date of entry into force and its articles in document order.
 
     The articles are those of the state's own text, under `<wetgeving>`; the amendment history the file also carries
-    under `<bwb-wijzigingen>` repeats older article texts and is not part of the state.
+    under `<bwb-wijzigingen>` repeats older article texts and is not part of the state. A regulation that holds a
+    single article carries it as `<enig-artikel>` rather than `<artikel>`, and is read as article 1.
     """
     root = ET.fromstring(data)
     bwb_id = root.get("bwb-id")
@@ -277,8 +294,8 @@ def parse_state(data: bytes) -> StateDocument:
     parents = {child: parent for parent in legislation.iter() for child in parent}
     articles = [
         _article(element, _ancestors(element, parents))
-        for element in legislation.iter("artikel")
-        if element.get("status") != "vervallen"
+        for element in legislation.iter()
+        if element.tag in {"artikel", "enig-artikel"} and element.get("status") != "vervallen"
     ]
     if not articles:
         raise ValueError(f"{bwb_id} {in_force}: the state holds no articles")
