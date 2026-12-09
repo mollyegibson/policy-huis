@@ -72,6 +72,8 @@ layer(TestServer.layer, { timeout: 120_000 })("ams-data server", (it) => {
           "short_term_rentals",
           "short_term_rentals_summary",
           "housing_stock",
+          "climate_neighbourhoods",
+          "planned_housing_climate",
           "dataset_info"
         ].sort()
       )
@@ -474,6 +476,73 @@ layer(TestServer.layer, { timeout: 120_000 })("ams-data server", (it) => {
     )
   })
 
+  describe("climate_neighbourhoods", () => {
+    it.effect("ranks the buurten by the measure asked for, from the highest by default", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("climate_neighbourhoods", { measure: "heat_46_plus" })
+        expect(content["totalMatching"]).toBe(2)
+        expect(content["sourceVersion"]).toBe("2026-03-12")
+        expect(content["neighbourhoods"]).toMatchObject([
+          { code: "A01", pctHeat46Plus: 35, pctRainOver30cm: 8, inhabitants: 400 },
+          { code: "KP05", pctHeat46Plus: 15, pctRainOver30cm: 4, inhabitants: 1200 }
+        ])
+      })
+    )
+
+    it.effect("ranks from the lowest when asked", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("climate_neighbourhoods", { measure: "flood_50_200cm", order: "lowest" })
+        const codes = (content["neighbourhoods"] as ReadonlyArray<{ code: string }>).map((n) => n.code)
+        expect(codes).toEqual(["KP05", "A01"])
+      })
+    )
+
+    it.effect("leaves a measure the atlas does not give last, from either end", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("climate_neighbourhoods", { measure: "flood_over_200cm" })
+        const codes = (content["neighbourhoods"] as ReadonlyArray<{ code: string }>).map((n) => n.code)
+        expect(codes).toEqual(["A01", "KP05"])
+      })
+    )
+  })
+
+  describe("planned_housing_climate", () => {
+    it.effect("joins the plans to the climate of the buurt they name", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("planned_housing_climate", {})
+        expect(content["totalMatching"]).toBe(1)
+        expect(content["plannedSnapshot"]).toBe("2026-07-01")
+        expect(content["climateVersion"]).toBe("2026-03-12")
+        expect(content["neighbourhoods"]).toMatchObject([
+          { code: "KP05", name: "Vivaldi", plannedProjects: 1, plannedUnits: 100, plannedSocialRentUnits: 40 }
+        ])
+      })
+    )
+
+    it.effect("counts the plans whose buurt the atlas does not cover outside the list", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("planned_housing_climate", {})
+        expect(content["unmatchedPlans"]).toEqual({ projects: 3, units: 57 })
+      })
+    )
+
+    it.effect("filters the buurten by the units they plan", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("planned_housing_climate", { minUnits: 101 })
+        expect(content["totalMatching"]).toBe(0)
+        expect(content["neighbourhoods"]).toEqual([])
+      })
+    )
+
+    it.effect("cites both the plans and the atlas", () =>
+      Effect.gen(function* () {
+        const content = yield* structured("planned_housing_climate", {})
+        const sourceIds = citationsOf(content).map((c) => c.sourceId.split("@")[0])
+        expect(sourceIds.sort()).toEqual(["ams_data.klimaateffectatlas_buurten", "ams_data.nieuwbouwplannen"])
+      })
+    )
+  })
+
   it.effect("offers only the loaded dataset keys to dataset_info", () =>
     Effect.gen(function* () {
       const { tools } = yield* (yield* TestServer).listTools()
@@ -522,7 +591,10 @@ const unreachableRepo = Layer.succeed(HousingRepo, {
   rentalListings: () => Effect.fail(refused),
   rentalSummary: () => Effect.fail(refused),
   housingAreaNames: () => Effect.fail(refused),
-  housingStock: () => Effect.fail(refused)
+  housingStock: () => Effect.fail(refused),
+  climateNeighbourhoods: () => Effect.fail(refused),
+  plannedClimate: () => Effect.fail(refused),
+  unmatchedPlans: () => Effect.fail(refused)
 })
 
 class UnreachableServer extends Context.Service<UnreachableServer, McpTest.Client>()("test/UnreachableServer") {

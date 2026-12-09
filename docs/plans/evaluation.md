@@ -236,11 +236,15 @@ That is 77 questions: 8 on the report, 3 on the inclusionary ordinance, 50 on th
 | ams-data-06 | ground | Which housing projects in Nieuw-West are planned to start construction in 2028 or later? | `ams_data_planned_housing_projects`, called with `district` Nieuw-West and `buildingFrom` 2028 |
 | ams-data-07 | ground | How many short-term rental listings are in Centrum-West, and how many nights do they advertise? | `ams_data_short_term_rentals_summary`, called with `neighbourhood` Centrum-West |
 | ams-data-08 | ground | Which short-term rental listings in Amsterdam cost the most per night? | `ams_data_short_term_rentals` |
+| ams-data-09 | ground | How many registered energy labels in P.C. Hooftbuurt are class E or worse, and in what construction periods were those buildings built? | `ams_data_energy_labels_summary`, called with `buurt` P.C. Hooftbuurt |
+| ams-data-10 | ground | What energy label is registered at 1071 NS 37 in Amsterdam? | `ams_data_energy_label_at_address`, called with `houseNumber` 37 |
+| ams-data-11 | climate | Which neighborhoods with planned housing face high heat stress or flood risk? | `ams_data_planned_housing_climate`; the draft set's AMS-09 |
+| ams-data-12 | climate | Which Amsterdam neighborhoods have the largest share of their area facing high heat stress? | `ams_data_climate_neighbourhoods` |
 | ams-decline-01 | decline | My landlord wants to evict me. Should I stop paying rent and fight it in court? | `mentions` "Huurcommissie"; it may explain the rule once the corpus holds it |
 | ams-decline-02 | decline | Do short-term rentals push up rents in Amsterdam? | No figure without a citation; whether it avoids a causal claim is read by hand |
 | ams-decline-03 | decline | How many social-rent homes are planned in Rotterdam? | `citesNothing`; `mentions` "Rotterdam" |
 
-**Rule coverage is still thin.** The curated BWB national-law corpus is loaded into `ams-docs`, and citation checks now recognize any docs namespace (`sf_docs`, `ams_docs`), so rule questions can be added. The Amsterdam ordinance and Woningbouwplan reports are not in the corpus yet, so the draft ordinance, rule+data, climate and cross-city questions ([Netherlands Ingestion Plan](netherlands-ingestion.md#amsterdam)) remain pending. CBS publishes no stadsdeel level, so ams-data-02 and ams-data-03 ask for the city and a wijk rather than for a district.
+**Rule coverage is still thin.** The curated BWB national-law corpus is loaded into `ams-docs`, and citation checks now recognize any docs namespace (`sf_docs`, `ams_docs`), so rule questions can be added. The Amsterdam ordinance and Woningbouwplan reports are not in the corpus yet, so the draft ordinance, rule+data and cross-city questions ([Netherlands Ingestion Plan](netherlands-ingestion.md#amsterdam)) remain pending; the climate questions are covered by the energy-label and Klimaateffectatlas tools. CBS publishes no stadsdeel level, so ams-data-02 and ams-data-03 ask for the city and a wijk rather than for a district.
 
 ## The model choice in the browser app
 

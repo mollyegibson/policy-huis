@@ -22,6 +22,7 @@ def test_config_declares_the_sources() -> None:
         "ep_online_energielabels",
         "gebieden_buurten",
         "inside_airbnb_listings",
+        "klimaateffectatlas_buurten",
         "nieuwbouwplannen",
     }
     assert RAW_SCHEMA == "raw_ams_data"

@@ -159,3 +159,25 @@ models:
       - name: source_version
         data_tests:
           - not_null
+
+  - name: climate_buurten
+    columns:
+      - name: buurt_code
+        data_tests:
+          - unique
+          - not_null
+      - name: cbs_buurt_code
+        data_tests:
+          - not_null
+      - name: name
+        data_tests:
+          - not_null
+      - name: pct_heat_46_plus
+        data_tests:
+          - not_null
+      - name: pct_rain_over_30cm
+        data_tests:
+          - not_null
+      - name: source_version
+        data_tests:
+          - not_null

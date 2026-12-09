@@ -18,12 +18,14 @@ from policyhuis_ingest.source_types import (
     PdfSource,
     RawRow,
     SocrataSource,
+    WfsSource,
     ZipCsvDownloadSource,
     download,
     load_sources,
     parse_metadata,
     parse_rows,
     raw_table,
+    row_filter,
 )
 from policyhuis_ingest.testing import FakeFetcher, marked_pdf, pdf
 from tests.fixtures import LAYER, SQUARE, geojson, layer_responses, socrata_metadata, socrata_responses
@@ -64,6 +66,106 @@ def test_arcgis_metadata_uses_the_layer_edit_date() -> None:
     assert meta.source_version == date(2025, 12, 12)
     assert meta.publisher == "Example Agency"
     assert meta.license is None
+
+
+WFS_ENDPOINT = "https://geo.example.org/wfs"
+WFS = WfsSource(
+    kind="wfs",
+    endpoint=WFS_ENDPOINT,
+    type_name="zones_20260312",
+    title="Zones",
+    publisher="Example Agency",
+    license="CC BY 4.0",
+    version_pattern=r"(\d{8})",
+    version_format="%Y%m%d",
+    filter="code='A'",
+    format="geojson",
+    fields=("code", "value"),
+    page_size=2,
+)
+
+
+class WfsPages:
+    """Serves one WFS GetFeature page per `startIndex`, as the service pages a layer."""
+
+    def __init__(self, pages: list[dict[str, object]]) -> None:
+        self._pages = pages
+        self.requested: list[str] = []
+
+    def get(self, url: str, headers: dict[str, str] | None = None) -> bytes:
+        self.requested.append(url)
+        position = len(self.requested) - 1
+        if position >= len(self._pages):
+            return json.dumps({"type": "FeatureCollection", "numberMatched": 0, "features": []}).encode()
+        return json.dumps(self._pages[position]).encode()
+
+
+def wfs_page(features: list[dict[str, object]], matched: int) -> dict[str, object]:
+    return {"type": "FeatureCollection", "numberMatched": matched, "features": features}
+
+
+def test_wfs_pages_through_every_match_and_versions_by_the_layer_name() -> None:
+    fetcher = WfsPages(
+        [
+            wfs_page(
+                [
+                    {"type": "Feature", "properties": {"code": "A", "value": 0.5}, "geometry": SQUARE},
+                    {"type": "Feature", "properties": {"code": "B", "value": 0.25}, "geometry": SQUARE},
+                ],
+                3,
+            ),
+            wfs_page([{"type": "Feature", "properties": {"code": "C", "value": 0.0}, "geometry": SQUARE}], 3),
+        ]
+    )
+    downloaded = download(WFS, fetcher)
+    assert len(json.loads(downloaded.data)["features"]) == 3
+    meta = parse_metadata(WFS, downloaded.metadata)
+    assert meta.source_version == date(2026, 3, 12)
+    assert (meta.title, meta.publisher, meta.license) == ("Zones", "Example Agency", "CC BY 4.0")
+    assert meta.source_url == WFS_ENDPOINT
+    assert len(fetcher.requested) == 2
+    assert fetcher.requested[1].endswith("startIndex=2")
+    assert row_filter(WFS) == "CQL filter: code='A'; columns: code, value"
+
+
+def test_wfs_rows_keep_only_the_declared_fields_and_the_geometry() -> None:
+    page = wfs_page(
+        [{"type": "Feature", "properties": {"code": "A", "value": 0.5, "other": "x"}, "geometry": SQUARE}], 1
+    )
+    rows = parse_rows(WFS, json.dumps(page).encode())
+    assert rows == [RawRow(record={"code": "A", "value": 0.5}, geometry=SQUARE)]
+
+
+def test_wfs_download_fails_when_the_service_returns_fewer_rows_than_it_matched() -> None:
+    fetcher = WfsPages([wfs_page([{"type": "Feature", "properties": {}, "geometry": SQUARE}], 3)])
+    with pytest.raises(ValueError, match="expected 3 rows, received 1"):
+        download(WFS, fetcher)
+
+
+def test_wfs_download_fails_when_the_service_ignores_the_page_start() -> None:
+    page = wfs_page([{"type": "Feature", "properties": {"code": "A"}, "geometry": SQUARE}], 3)
+
+    class Repeats:
+        def get(self, url: str, headers: dict[str, str] | None = None) -> bytes:
+            return json.dumps(page).encode()
+
+    with pytest.raises(ValueError, match="returned the same page again"):
+        download(WFS, Repeats())
+
+
+def test_wfs_version_pattern_must_match_the_layer_name_once() -> None:
+    with pytest.raises(ValueError, match="version_pattern must match exactly once in type_name"):
+        WfsSource(
+            kind="wfs",
+            endpoint=WFS_ENDPOINT,
+            type_name="zones",
+            title="Zones",
+            publisher="Example Agency",
+            license="CC BY 4.0",
+            version_pattern=r"(\d{8})",
+            version_format="%Y%m%d",
+            format="geojson",
+        )
 
 
 def test_socrata_download_fails_when_row_count_does_not_match() -> None:

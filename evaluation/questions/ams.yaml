@@ -4,8 +4,9 @@
 # change with every load, so data questions name none.
 #
 # Rule questions cite the BWB national laws loaded into ams-docs. The Woningbouwplan and its annual report are loaded
-# as reports; the Amsterdam ordinance is not in the corpus yet, so the draft set's ordinance, rule+data, climate and
-# cross-city questions (docs/plans/netherlands-ingestion.md#amsterdam) remain pending.
+# as reports; the Amsterdam ordinance is not in the corpus yet, so the draft set's ordinance, rule+data and cross-city
+# questions (docs/plans/netherlands-ingestion.md#amsterdam) remain pending. The climate questions (AMS-08 and AMS-09)
+# are covered by the energy-label and Klimaateffectatlas tools.
 #
 # Energy-label questions use the EP-Online register joined to BAG verblijfsobjecten and Amsterdam buurten. Counts are
 # register labels, not homes, and change with each load, so the questions check tool use rather than figures.
@@ -84,6 +85,18 @@ questions:
     expect:
       tools: [ams_data_energy_label_at_address]
       arguments: { houseNumber: "37" }
+
+  - id: ams-data-11 # the draft set's AMS-09
+    type: climate
+    question: "Which neighborhoods with planned housing face high heat stress or flood risk?"
+    expect:
+      tools: [ams_data_planned_housing_climate]
+
+  - id: ams-data-12
+    type: climate
+    question: "Which Amsterdam neighborhoods have the largest share of their area facing high heat stress?"
+    expect:
+      tools: [ams_data_climate_neighbourhoods]
 
   - id: ams-rule-01
     type: rule

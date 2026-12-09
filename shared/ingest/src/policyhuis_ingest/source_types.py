@@ -16,7 +16,7 @@ from urllib.parse import quote
 import pdfplumber
 import yaml
 from pdfplumber.utils import cluster_objects
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from pypdf import PdfReader
 
 from policyhuis_ingest.bwb import (
@@ -53,6 +53,41 @@ class ArcGisLayerSource(BaseModel):
     kind: Literal["arcgis_layer"]
     layer_url: str
     format: Literal["geojson"]
+
+
+class WfsSource(BaseModel):
+    """A layer of an OGC Web Feature Service, read as GeoJSON.
+
+    `endpoint` is the service URL and `type_name` the layer. The loader requests the layer in `srs_name` (WGS84 by
+    default), narrowed by `filter`, a CQL filter, and pages through the matches with `count` and `startIndex` until
+    the service's own match count is reached. `fields`, when given, keeps only those properties in each row's record;
+    the downloaded GeoJSON is archived whole, and the selection is recorded in the load manifest's row filter.
+
+    The layer is versioned by its name: `version_pattern` has one group capturing the version in `type_name` and
+    `version_format` is the group's `strptime` format, so a new layer is a new version.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["wfs"]
+    endpoint: str
+    type_name: str
+    title: str
+    publisher: str
+    license: str
+    version_pattern: str
+    version_format: str
+    filter: str | None = None
+    srs_name: str = "urn:ogc:def:crs:EPSG::4326"
+    format: Literal["geojson"]
+    fields: tuple[str, ...] = ()
+    page_size: int = Field(default=1000, gt=0)
+
+    @model_validator(mode="after")
+    def _version_is_in_the_layer_name(self) -> WfsSource:
+        if len(list(re.finditer(self.version_pattern, self.type_name))) != 1:
+            raise ValueError("version_pattern must match exactly once in type_name")
+        return self
 
 
 class PdfSource(BaseModel):
@@ -248,6 +283,7 @@ class CbsOdataSource(BaseModel):
 type Source = (
     SocrataSource
     | ArcGisLayerSource
+    | WfsSource
     | PdfSource
     | HtmlSource
     | HalJsonApiSource
@@ -264,6 +300,7 @@ class _SourcesFile(BaseModel):
         str,
         SocrataSource
         | ArcGisLayerSource
+        | WfsSource
         | PdfSource
         | HtmlSource
         | HalJsonApiSource
@@ -327,6 +364,13 @@ def row_filter(source: Source) -> str | None:
         return source.filter
     if isinstance(source, EpOnlineSource) and source.bag_prefixes:
         return f"a BAG object ID starts with one of {', '.join(source.bag_prefixes)}"
+    if isinstance(source, WfsSource):
+        rules = []
+        if source.filter is not None:
+            rules.append(f"CQL filter: {source.filter}")
+        if source.fields:
+            rules.append(f"columns: {', '.join(source.fields)}")
+        return "; ".join(rules) or None
     if isinstance(source, ZipCsvDownloadSource) and source.fields:
         return f"columns: {', '.join(source.fields)}"
     return None
@@ -641,6 +685,69 @@ def download(source: Source, fetcher: Fetcher, api_key: str | None = None) -> Do
             data = fetcher.get(data_url)
             metadata = fetcher.get(f"{layer_url}?f=json")
             return Download(data=data, data_extension="geojson", metadata=metadata, data_url=data_url)
+        case WfsSource(
+            endpoint=endpoint,
+            type_name=type_name,
+            title=title,
+            publisher=publisher,
+            license=license,
+            version_pattern=version_pattern,
+            version_format=version_format,
+            filter=filter,
+            srs_name=srs_name,
+            page_size=page_size,
+        ):
+            base = (
+                f"{endpoint}?service=WFS&version=2.0.0&request=GetFeature"
+                f"&typeName={quote(type_name)}&outputFormat=application/json"
+                f"&count={page_size}&srsName={quote(srs_name)}"
+            )
+            if filter is not None:
+                base += f"&CQL_FILTER={quote(filter)}"
+            features: list[dict[str, object]] = []
+            matched: int | None = None
+            previous: str | None = None
+            while True:
+                document = json.loads(fetcher.get(f"{base}&startIndex={len(features)}"))
+                batch = document.get("features") or []
+                page = json.dumps(batch)
+                if batch and page == previous:
+                    raise ValueError(
+                        f"{type_name}: the service returned the same page again at startIndex={len(features)}"
+                    )
+                previous = page
+                features.extend(batch)
+                reported = document.get("numberMatched", document.get("totalFeatures"))
+                if reported is not None:
+                    matched = max(matched or 0, int(reported))
+                if not batch or (matched is not None and len(features) >= matched):
+                    break
+            if matched is None:
+                raise ValueError(f"{type_name}: the service reported no match count")
+            if len(features) != matched:
+                raise ValueError(f"{type_name}: expected {matched} rows, received {len(features)}")
+            match = re.search(version_pattern, type_name)
+            if match is None:
+                raise ValueError(f"{type_name}: version_pattern matched no version")
+            version = datetime.strptime(match.group(1), version_format).date().isoformat()
+            metadata = json.dumps(
+                {
+                    "title": title,
+                    "publisher": publisher,
+                    "source_version": version,
+                    "source_url": endpoint,
+                    "license": license,
+                    "type_name": type_name,
+                    "filter": filter,
+                    "fields": list(source.fields),
+                }
+            ).encode()
+            return Download(
+                data=json.dumps({"type": "FeatureCollection", "features": features}).encode(),
+                data_extension="geojson",
+                metadata=metadata,
+                data_url=base,
+            )
         case PdfSource(url=url):
             data = fetcher.get(url)
             reader = PdfReader(io.BytesIO(data))
@@ -814,6 +921,15 @@ def _parse_metadata(source: Source, metadata: bytes) -> SourceMetadata:
                 license=None,
                 source_version=_utc_date(doc["editingInfo"]["lastEditDate"] / 1000),
                 source_url=layer_url,
+            )
+        case WfsSource():
+            return SourceMetadata(
+                title=doc["title"],
+                publisher=doc["publisher"],
+                description=None,
+                license=_blank_to_none(doc.get("license")),
+                source_version=date.fromisoformat(doc["source_version"]),
+                source_url=doc["source_url"],
             )
         case PdfSource(url=url, title=title, publisher=publisher):
             return SourceMetadata(
@@ -999,7 +1115,13 @@ def iter_rows(source: Source, data: bytes) -> Iterator[RawRow]:
         return
     if source.format == "geojson":
         for feature in doc["features"]:
-            yield RawRow(record=feature["properties"], geometry=feature["geometry"])
+            properties = feature["properties"]
+            record = (
+                {field: properties.get(field) for field in source.fields}
+                if isinstance(source, WfsSource) and source.fields
+                else properties
+            )
+            yield RawRow(record=record, geometry=feature["geometry"])
         return
     for row in doc:
         yield RawRow(record=row, geometry=None)

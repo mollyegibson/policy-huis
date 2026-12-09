@@ -89,6 +89,51 @@ gebieden_buurten:
   version_field: registratiedatum
   page_size: 1000
 
+# The Klimaateffectatlas's neighbourhood dashboard: one row per CBS buurt with summer heat stress (PET from the AHN4
+# elevation model), flooding from a heavy rain shower, and flood depth at an extremely small annual probability, with
+# green, paving, shade and inhabitants for context. The national layer is narrowed to Amsterdam's municipality code
+# and projected to the fields the tools use; the downloaded GeoJSON is archived whole and the projection is recorded
+# in the load manifest. The layer is versioned by its name (BD_buurtdashboard_20260312). The heat and rain values are
+# published as fractions of the buurt and the flood values as percentages; the dbt model expresses all of them as
+# percentages. The publisher asks for the credit "Klimaateffectatlas, 2026".
+klimaateffectatlas_buurten:
+  kind: wfs
+  endpoint: https://cas.cloud.sogelink.com/public/data/org/gws/YWFMLMWERURF/kea_public/wfs
+  type_name: "kea_public:BD_buurtdashboard_20260312"
+  filter: "gemeentecode='GM0363'"
+  title: Klimaateffectatlas buurtdashboard
+  publisher: Stichting Climate Adaptation Services (CAS)
+  license: CC BY 4.0
+  version_pattern: '(\d{8})'
+  version_format: '%Y%m%d'
+  format: geojson
+  fields:
+    - buurtcode
+    - buurtnaam
+    - gemeentecode
+    - gemeentenaam
+    - Wijktype
+    - AANT_INW
+    - BEV_DICHTH
+    - Aantal_Panden
+    - PET41tm45pAHN4
+    - PET46tm50pAHN4
+    - PET51pluspAHN4
+    - PET_NDpAHN4
+    - perc5_10mm
+    - perc10_15mm
+    - perc15_20mm
+    - perc20_30mm
+    - perc30mmME
+    - percNODATA
+    - P_tot20cm
+    - P_20tot50cm
+    - P_50tot200cm
+    - P_200pluscm
+    - Groen_PercLand
+    - Steen_PercLand
+    - P_schaduw_fw
+
 cbs_region_names:
   kind: cbs_odata
   service: https://opendata.cbs.nl

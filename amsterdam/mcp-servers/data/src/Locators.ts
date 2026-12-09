@@ -20,7 +20,17 @@ const GROUP_WORDS: Readonly<Record<string, string>> = {
   pct_rent: "the share of rented homes",
   pct_corporation_owned: "the share owned by housing corporations",
   average_woz_value_thousand_eur: "the average WOZ value",
-  pct_built_last_ten_years: "the share built in the last ten years"
+  pct_built_last_ten_years: "the share built in the last ten years",
+  heat_46_plus: "the share facing high heat stress",
+  heat_51_plus: "the share facing extreme heat stress",
+  rain_over_30cm: "the share flooding deeply in a heavy rain shower",
+  flood_50_200cm: "the share flooding deep water at an extremely small annual probability",
+  flood_over_200cm: "the share flooding very deep water at an extremely small annual probability",
+  green: "the share that is green",
+  paved: "the share that is paved",
+  shadow: "the share that is shaded",
+  inhabitants: "the number of inhabitants",
+  planned_units: "the planned housing units"
 }
 
 const groupWords = (key: string) => GROUP_WORDS[key] ?? key.replace(/_/g, " ")
@@ -103,5 +113,20 @@ export const housingStock = (p: {
   phrase(`Amsterdam's housing stock from CBS key figures for ${AREA_WORDS[p.areaLevel] ?? p.areaLevel}`, [
     given(p.area, (a) => `in ${a}`),
     given(p.sortBy, (s) => `ranked by ${groupWords(s)}`),
+    p.order === "lowest" ? "lowest first" : null
+  ])
+
+export const climateNeighbourhoods = (p: { readonly measure: string; readonly order: string }) =>
+  phrase(`Amsterdam's buurten in the Klimaateffectatlas, ranked by ${groupWords(p.measure)}`, [
+    p.order === "lowest" ? "lowest first" : null
+  ])
+
+export const plannedHousingClimate = (p: {
+  readonly measure: string
+  readonly order: string
+  readonly minUnits?: number | undefined
+}) =>
+  phrase(`Amsterdam's planned housing by buurt in the Klimaateffectatlas, ranked by ${groupWords(p.measure)}`, [
+    given(p.minUnits, (n) => `planning at least ${String(n)} units`),
     p.order === "lowest" ? "lowest first" : null
   ])

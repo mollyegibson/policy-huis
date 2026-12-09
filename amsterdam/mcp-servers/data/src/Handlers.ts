@@ -14,6 +14,7 @@ const PLANNED = ["nieuwbouwplannen"]
 const RENTALS = ["inside_airbnb_listings"]
 const LABELS = ["ep_online_energielabels"]
 const STOCK = ["cbs_kerncijfers"]
+const CLIMATE = ["klimaateffectatlas_buurten"]
 
 /** The handlers of `toolkit`, whichever dataset keys it offers; a tool's handler is found by its name. */
 export const AmsDataHandlers = (toolkit: AmsDataToolkit) =>
@@ -257,6 +258,66 @@ export const AmsDataHandlers = (toolkit: AmsDataToolkit) =>
             }
           },
           withDataErrors(() => STOCK)
+        ),
+
+        climate_neighbourhoods: Effect.fn("AmsData.climate_neighbourhoods")(
+          function* (params) {
+            const datasets = yield* repo.datasets()
+            const data = yield* loadedDataset(datasets, "klimaateffectatlas_buurten")
+            const measure = params.measure ?? "heat_46_plus"
+            const order = params.order ?? "highest"
+            const { total, neighbourhoods } = yield* repo.climateNeighbourhoods(
+              measure,
+              order,
+              params.limit ?? DEFAULT_LIMIT
+            )
+            return {
+              neighbourhoods,
+              totalMatching: total,
+              sourceVersion: data.sourceVersion,
+              citations: yield* cite(
+                datasets,
+                CLIMATE,
+                "climate_neighbourhoods",
+                params,
+                Locators.climateNeighbourhoods({ measure, order })
+              )
+            }
+          },
+          withDataErrors(() => CLIMATE)
+        ),
+
+        planned_housing_climate: Effect.fn("AmsData.planned_housing_climate")(
+          function* (params) {
+            const datasets = yield* repo.datasets()
+            yield* loadedDataset(datasets, "nieuwbouwplannen")
+            const climate = yield* loadedDataset(datasets, "klimaateffectatlas_buurten")
+            const snapshot = yield* plannedSnapshot()
+            const measure = params.measure ?? "heat_46_plus"
+            const order = params.order ?? "highest"
+            const { total, neighbourhoods } = yield* repo.plannedClimate(
+              measure,
+              order,
+              params.minUnits,
+              params.limit ?? DEFAULT_LIMIT
+            )
+            const unmatched = yield* repo.unmatchedPlans()
+            return {
+              neighbourhoods,
+              totalMatching: total,
+              unmatchedPlans: unmatched,
+              plannedSnapshot: snapshot,
+              climateVersion: climate.sourceVersion,
+              citations: yield* cite(
+                datasets,
+                [...PLANNED, ...CLIMATE],
+                "planned_housing_climate",
+                params,
+                Locators.plannedHousingClimate({ measure, order, minUnits: params.minUnits })
+              )
+            }
+          },
+          withDataErrors(() => [...PLANNED, ...CLIMATE])
         ),
 
         dataset_info: Effect.fn("AmsData.dataset_info")(

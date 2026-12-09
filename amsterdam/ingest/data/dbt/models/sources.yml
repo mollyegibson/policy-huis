@@ -13,3 +13,4 @@ sources:
       - name: cbs_region_names
       - name: bag_verblijfsobjecten
       - name: gebieden_buurten
+      - name: klimaateffectatlas_buurten

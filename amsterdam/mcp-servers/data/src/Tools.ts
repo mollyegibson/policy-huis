@@ -292,6 +292,119 @@ export const HousingStock = Tool.make("housing_stock", {
   failureMode: "return"
 }).annotate(Tool.Title, "Housing stock and tenure")
 
+const ClimateMeasure = Schema.Literals([
+  "heat_46_plus",
+  "heat_51_plus",
+  "rain_over_30cm",
+  "flood_50_200cm",
+  "flood_over_200cm",
+  "green",
+  "paved",
+  "shadow",
+  "inhabitants"
+]).annotate({ description: "A climate measure or population to rank buurten by" })
+
+const PlannedClimateMeasure = Schema.Literals([
+  "planned_units",
+  "heat_46_plus",
+  "heat_51_plus",
+  "rain_over_30cm",
+  "flood_50_200cm",
+  "flood_over_200cm"
+]).annotate({ description: "A climate measure or planned units to rank buurten by" })
+
+const ClimateArea = Schema.Struct({
+  code: Schema.String,
+  name: Schema.String,
+  wijkType: Schema.NullOr(Schema.String),
+  inhabitants: Schema.NullOr(NonNegativeInt),
+  buildings: Schema.NullOr(NonNegativeInt),
+  pctHeat41to45: Schema.NullOr(Schema.Finite),
+  pctHeat46to50: Schema.NullOr(Schema.Finite),
+  pctHeat51Plus: Schema.NullOr(Schema.Finite),
+  pctHeat46Plus: Schema.NullOr(Schema.Finite),
+  pctHeatUnknown: Schema.NullOr(Schema.Finite),
+  pctRain5to10cm: Schema.NullOr(Schema.Finite),
+  pctRain10to15cm: Schema.NullOr(Schema.Finite),
+  pctRain15to20cm: Schema.NullOr(Schema.Finite),
+  pctRain20to30cm: Schema.NullOr(Schema.Finite),
+  pctRainOver30cm: Schema.NullOr(Schema.Finite),
+  pctRainUnknown: Schema.NullOr(Schema.Finite),
+  pctFloodUpTo20cm: Schema.NullOr(Schema.Finite),
+  pctFlood20to50cm: Schema.NullOr(Schema.Finite),
+  pctFlood50to200cm: Schema.NullOr(Schema.Finite),
+  pctFloodOver200cm: Schema.NullOr(Schema.Finite),
+  pctGreen: Schema.NullOr(Schema.Finite),
+  pctPaved: Schema.NullOr(Schema.Finite),
+  pctShadow: Schema.NullOr(Schema.Finite)
+})
+
+const PlannedClimateArea = Schema.Struct({
+  ...ClimateArea.fields,
+  plannedProjects: NonNegativeInt,
+  plannedUnits: NonNegativeInt,
+  plannedSocialRentUnits: NonNegativeInt
+})
+
+export const ClimateNeighbourhoods = Tool.make("climate_neighbourhoods", {
+  description:
+    "Report the Klimaateffectatlas's neighbourhood dashboard for Amsterdam's buurten: the share of a buurt facing " +
+    "high heat stress at a feels-like temperature, the share flooding to each depth in a heavy rain shower, the " +
+    "share flooding at an extremely small annual probability, and how much of it is green, paved or shaded, beside " +
+    "its inhabitants and buildings. Rank by one measure, from the highest or the lowest. Each share is a percentage " +
+    "of the buurt; the part the atlas does not model is the unknown share, so read that beside the measure rather " +
+    "than taking a low share for low risk. Say which version of the atlas the figures come from.",
+  parameters: Schema.Struct({
+    measure: OptionalParam(ClimateMeasure),
+    order: OptionalParam(
+      Schema.Literals(["highest", "lowest"]).annotate({
+        description: "Which end of the ranking to start at: the buurten with the highest measure or the lowest"
+      })
+    ),
+    limit: OptionalParam(Limit)
+  }),
+  success: Schema.Struct({
+    neighbourhoods: Schema.Array(ClimateArea),
+    totalMatching: NonNegativeInt,
+    sourceVersion: IsoDate,
+    citations: Citations
+  }),
+  failure: ToolFailure,
+  failureMode: "return"
+}).annotate(Tool.Title, "Climate risk by neighborhood")
+
+export const PlannedHousingClimate = Tool.make("planned_housing_climate", {
+  description:
+    "Show Amsterdam's planned housing by buurt beside the climate risk the Klimaateffectatlas records for that " +
+    "buurt: the planned projects and units, including social rent, with the share of the buurt facing high heat " +
+    "stress, flooding deeply in a heavy rain shower, or flooding at an extremely small annual probability. Rank " +
+    "buurten by planned units or by one climate measure, from the highest or the lowest. The plans are the city's " +
+    "register on one peildatum: say which date, and say which version of the atlas. Units planned are not units " +
+    "built. Plans whose buurt the atlas does not cover are counted separately, outside the list.",
+  parameters: Schema.Struct({
+    measure: OptionalParam(PlannedClimateMeasure),
+    order: OptionalParam(
+      Schema.Literals(["highest", "lowest"]).annotate({
+        description: "Which end of the ranking to start at: the buurten with the highest measure or the lowest"
+      })
+    ),
+    minUnits: OptionalParam(
+      NonNegativeInt.annotate({ description: "Only list buurten planning at least this many units" })
+    ),
+    limit: OptionalParam(Limit)
+  }),
+  success: Schema.Struct({
+    neighbourhoods: Schema.Array(PlannedClimateArea),
+    totalMatching: NonNegativeInt,
+    unmatchedPlans: Schema.Struct({ projects: NonNegativeInt, units: NonNegativeInt }),
+    plannedSnapshot: IsoDate,
+    climateVersion: IsoDate,
+    citations: Citations
+  }),
+  failure: ToolFailure,
+  failureMode: "return"
+}).annotate(Tool.Title, "Planned housing and climate risk")
+
 /**
  * A dataset key: one of `datasetKeys` when the loaded datasets were read at startup, so the model is offered only keys
  * that exist, or any text when they could not be.
@@ -339,6 +452,8 @@ export const makeAmsDataToolkit = (datasetKeys: ReadonlyArray<string>) =>
     ShortTermRentals,
     ShortTermRentalsSummary,
     HousingStock,
+    ClimateNeighbourhoods,
+    PlannedHousingClimate,
     datasetInfo(datasetKeys)
   )
 

@@ -107,6 +107,62 @@ export const HousingAreaRow = Schema.Struct({
 })
 export type HousingAreaRow = typeof HousingAreaRow.Type
 
+/**
+ * One buurt in the Klimaateffectatlas: its inhabitants and buildings, the share of its area the atlas models in
+ * each heat, rain-flood and extreme-flood class, and the share that is green, paved or shaded. A class the atlas
+ * leaves empty is null; the heat and rain classes are shares of the whole buurt, with the part the atlas does not
+ * model in the unknown class.
+ */
+export const ClimateAreaRow = Schema.Struct({
+  code: Schema.String,
+  name: Schema.String,
+  wijkType: NullableText,
+  inhabitants: NullableCount,
+  buildings: NullableCount,
+  pctHeat41to45: Schema.NullOr(Schema.Finite),
+  pctHeat46to50: Schema.NullOr(Schema.Finite),
+  pctHeat51Plus: Schema.NullOr(Schema.Finite),
+  pctHeat46Plus: Schema.NullOr(Schema.Finite),
+  pctHeatUnknown: Schema.NullOr(Schema.Finite),
+  pctRain5to10cm: Schema.NullOr(Schema.Finite),
+  pctRain10to15cm: Schema.NullOr(Schema.Finite),
+  pctRain15to20cm: Schema.NullOr(Schema.Finite),
+  pctRain20to30cm: Schema.NullOr(Schema.Finite),
+  pctRainOver30cm: Schema.NullOr(Schema.Finite),
+  pctRainUnknown: Schema.NullOr(Schema.Finite),
+  pctFloodUpTo20cm: Schema.NullOr(Schema.Finite),
+  pctFlood20to50cm: Schema.NullOr(Schema.Finite),
+  pctFlood50to200cm: Schema.NullOr(Schema.Finite),
+  pctFloodOver200cm: Schema.NullOr(Schema.Finite),
+  pctGreen: Schema.NullOr(Schema.Finite),
+  pctPaved: Schema.NullOr(Schema.Finite),
+  pctShadow: Schema.NullOr(Schema.Finite)
+})
+export type ClimateAreaRow = typeof ClimateAreaRow.Type
+
+const PlannedClimateRow = Schema.Struct({
+  ...ClimateAreaRow.fields,
+  plannedProjects: NonNegativeInt,
+  plannedUnits: NonNegativeInt,
+  plannedSocialRentUnits: NonNegativeInt
+})
+export type PlannedClimateRow = typeof PlannedClimateRow.Type
+
+const UnmatchedPlansRow = Schema.Struct({ projects: NonNegativeInt, units: NonNegativeInt })
+
+export type ClimateMeasure =
+  | "heat_46_plus"
+  | "heat_51_plus"
+  | "rain_over_30cm"
+  | "flood_50_200cm"
+  | "flood_over_200cm"
+  | "green"
+  | "paved"
+  | "shadow"
+  | "inhabitants"
+
+export type PlannedClimateMeasure = "planned_units" | Exclude<ClimateMeasure, "inhabitants">
+
 const Value = Schema.Struct({ value: Schema.String })
 const NullableValue = Schema.Struct({ value: NullableText })
 
@@ -417,6 +473,98 @@ export class HousingRepo extends Context.Service<HousingRepo>()("HousingRepo", {
       return { total, areas }
     })
 
+    const climateMeasure = {
+      heat_46_plus: sql`c.pct_heat_46_plus`,
+      heat_51_plus: sql`c.pct_heat_51_plus`,
+      rain_over_30cm: sql`c.pct_rain_over_30cm`,
+      flood_50_200cm: sql`c.pct_flood_50_200cm`,
+      flood_over_200cm: sql`c.pct_flood_over_200cm`,
+      green: sql`c.pct_green`,
+      paved: sql`c.pct_paved`,
+      shadow: sql`c.pct_shadow`,
+      inhabitants: sql`c.inhabitants`,
+      planned_units: sql`planned.units`
+    } as const
+
+    const climateColumns = sql`
+      c.buurt_code AS code, c.name, c.wijk_type AS "wijkType", c.inhabitants, c.buildings,
+      c.pct_heat_41_45::float8 AS "pctHeat41to45", c.pct_heat_46_50::float8 AS "pctHeat46to50",
+      c.pct_heat_51_plus::float8 AS "pctHeat51Plus", c.pct_heat_46_plus::float8 AS "pctHeat46Plus",
+      c.pct_heat_unknown::float8 AS "pctHeatUnknown",
+      c.pct_rain_5_10cm::float8 AS "pctRain5to10cm", c.pct_rain_10_15cm::float8 AS "pctRain10to15cm",
+      c.pct_rain_15_20cm::float8 AS "pctRain15to20cm", c.pct_rain_20_30cm::float8 AS "pctRain20to30cm",
+      c.pct_rain_over_30cm::float8 AS "pctRainOver30cm", c.pct_rain_unknown::float8 AS "pctRainUnknown",
+      c.pct_flood_up_to_20cm::float8 AS "pctFloodUpTo20cm", c.pct_flood_20_50cm::float8 AS "pctFlood20to50cm",
+      c.pct_flood_50_200cm::float8 AS "pctFlood50to200cm", c.pct_flood_over_200cm::float8 AS "pctFloodOver200cm",
+      c.pct_green::float8 AS "pctGreen", c.pct_paved::float8 AS "pctPaved", c.pct_shadow::float8 AS "pctShadow"
+    `
+
+    const climateNeighbourhoods = Effect.fn("HousingRepo.climateNeighbourhoods")(function* (
+      measure: ClimateMeasure,
+      order: RankingOrder,
+      limit: number
+    ) {
+      const direction = order === "lowest" ? sql`ASC` : sql`DESC`
+      const found = yield* rows(Counted(ClimateAreaRow))(
+        yield* sql`
+          SELECT ${climateColumns}, count(*) OVER ()::int AS total
+          FROM ams_data.climate_buurten AS c
+          ORDER BY ${climateMeasure[measure]} ${direction} NULLS LAST, c.name
+          LIMIT ${limit}`
+      )
+      const { total, rows: neighbourhoods } = withTotal(found)
+      return { total, neighbourhoods }
+    })
+
+    /**
+     * The planned housing aggregated by buurt, joined to the climate the atlas records for that buurt by the
+     * four-character code both use. The plans use the city's own buurt code (such as AA01), which is the tail of the
+     * CBS code the atlas carries (BU0363AA01), so the join is on the last four characters. A plan whose code has no
+     * atlas row is left out of the neighbourhoods and reported as unmatched.
+     */
+    const plannedClimate = Effect.fn("HousingRepo.plannedClimate")(function* (
+      measure: PlannedClimateMeasure,
+      order: RankingOrder,
+      minUnits: number | undefined,
+      limit: number
+    ) {
+      const direction = order === "lowest" ? sql`ASC` : sql`DESC`
+      const found = yield* rows(Counted(PlannedClimateRow))(
+        yield* sql`
+            WITH planned AS (
+              SELECT right(buurt_code, 4) AS buurt_code, count(*)::int AS projects,
+                     coalesce(sum(total_units), 0)::int AS units,
+                     coalesce(sum(coalesce(units_social_rent_corporation, 0)
+                       + coalesce(units_social_rent_independent, 0)), 0)::int AS social_rent
+              FROM ams_data.planned_housing
+              WHERE buurt_code IS NOT NULL AND buurt_code <> ''
+              GROUP BY 1
+            )
+            SELECT ${climateColumns}, planned.projects AS "plannedProjects",
+                   planned.units AS "plannedUnits", planned.social_rent AS "plannedSocialRentUnits",
+                   count(*) OVER ()::int AS total
+            FROM ams_data.climate_buurten AS c
+            JOIN planned ON planned.buurt_code = c.buurt_code
+            WHERE ${minUnits === undefined ? sql`TRUE` : sql`planned.units >= ${minUnits}`}
+            ORDER BY ${climateMeasure[measure]} ${direction} NULLS LAST, c.name
+            LIMIT ${limit}`
+      )
+      const { total, rows: neighbourhoods } = withTotal(found)
+      return { total, neighbourhoods }
+    })
+
+    /** The plans whose buurt the atlas does not cover, which the neighbourhood list therefore leaves out. */
+    const unmatchedPlans = Effect.fn("HousingRepo.unmatchedPlans")(function* () {
+      const [row] = yield* oneRow(UnmatchedPlansRow)(
+        yield* sql`
+          SELECT count(*)::int AS projects, coalesce(sum(total_units), 0)::int AS units
+          FROM ams_data.planned_housing AS p
+          WHERE p.buurt_code IS NULL OR p.buurt_code = ''
+             OR NOT EXISTS (SELECT 1 FROM ams_data.climate_buurten AS c WHERE c.buurt_code = p.buurt_code)`
+      )
+      return row
+    })
+
     return {
       datasets,
       districts,
@@ -434,7 +582,10 @@ export class HousingRepo extends Context.Service<HousingRepo>()("HousingRepo", {
       rentalListings,
       rentalSummary,
       housingAreaNames,
-      housingStock
+      housingStock,
+      climateNeighbourhoods,
+      plannedClimate,
+      unmatchedPlans
     } as const
   })
 }) {

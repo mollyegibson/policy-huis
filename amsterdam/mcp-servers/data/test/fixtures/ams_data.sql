@@ -20,7 +20,11 @@ INSERT INTO ams_data.datasets VALUES
     ('bag_verblijfsobjecten', 'BAG verblijfsobjecten', 'Gemeente Amsterdam',
      'https://api.data.amsterdam.nl/bulk-data/csv/bag_v1_verblijfsobjecten_openbaar.csv.zip', 'CC0 1.0', '2026-12-02', NULL),
     ('gebieden_buurten', 'Amsterdam buurten', 'Gemeente Amsterdam',
-     'https://api.data.amsterdam.nl/v1/gebieden/buurten/', NULL, '2026-12-02', NULL);
+     'https://api.data.amsterdam.nl/v1/gebieden/buurten/', NULL, '2026-12-02', NULL),
+    ('klimaateffectatlas_buurten', 'Klimaateffectatlas buurtdashboard',
+     'Stichting Climate Adaptation Services (CAS)',
+     'https://cas.cloud.sogelink.com/public/data/org/gws/YWFMLMWERURF/kea_public/wfs', 'CC BY 4.0', '2026-03-12',
+     'Het buurtdashboard van de Klimaateffectatlas.');
 
 CREATE TABLE ams_data.districts (district_code text PRIMARY KEY, name text NOT NULL);
 INSERT INTO ams_data.districts VALUES
@@ -73,6 +77,25 @@ INSERT INTO ams_data.planned_housing VALUES
     ('P4', 'Weesp homes', NULL, NULL, 'GS25', 'Weesp, Driemond', 'S1', 'Weesp', NULL, NULL, NULL, '2026-12-01',
      NULL, 12, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 12, 12, '2026-07-01',
      '2026-07-01', NULL, NULL);
+
+CREATE TABLE ams_data.climate_buurten (
+    cbs_buurt_code text PRIMARY KEY, buurt_code text NOT NULL UNIQUE, name text NOT NULL, wijk_type text,
+    inhabitants integer, inhabitants_per_km2 numeric, buildings integer,
+    pct_heat_41_45 numeric, pct_heat_46_50 numeric, pct_heat_51_plus numeric, pct_heat_46_plus numeric,
+    pct_heat_unknown numeric,
+    pct_rain_5_10cm numeric, pct_rain_10_15cm numeric, pct_rain_15_20cm numeric, pct_rain_20_30cm numeric,
+    pct_rain_over_30cm numeric, pct_rain_unknown numeric,
+    pct_flood_up_to_20cm numeric, pct_flood_20_50cm numeric, pct_flood_50_200cm numeric, pct_flood_over_200cm numeric,
+    pct_green numeric, pct_paved numeric, pct_shadow numeric,
+    source_version date NOT NULL, load_id uuid
+);
+INSERT INTO ams_data.climate_buurten VALUES
+    ('BU0363KP05', 'KP05', 'Vivaldi', 'Zuidelijke tuinstad', 1200, 9000, 300,
+     20.0, 12.5, 2.5, 15.0, 30.0, 10.0, 5.0, 2.0, 1.0, 4.0, 78.0,
+     30.0, 20.0, 10.0, NULL, 30.0, 65.0, 5.0, '2026-03-12', NULL),
+    ('BU0363A01', 'A01', 'Centrum-West', 'Historische binnenstad', 400, 15000, 90,
+     30.0, 25.0, 10.0, 35.0, 5.0, 15.0, 10.0, 5.0, 2.0, 8.0, 60.0,
+     5.0, 10.0, 40.0, 20.0, 10.0, 85.0, 20.0, '2026-03-12', NULL);
 
 CREATE TABLE ams_data.energy_labels (
     bag_prefix text NOT NULL, bag_object_id text NOT NULL, bag_object_type text NOT NULL, postcode text NOT NULL,

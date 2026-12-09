@@ -24,6 +24,8 @@ describe("the tools the model reads", () => {
         "short_term_rentals",
         "short_term_rentals_summary",
         "housing_stock",
+        "climate_neighbourhoods",
+        "planned_housing_climate",
         "dataset_info"
       ].sort()
     )
