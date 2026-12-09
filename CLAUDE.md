@@ -149,6 +149,7 @@ When guidance conflicts, higher sources win:
 - [Energy Estimates Plan](./docs/plans/energy.md): each answer's energy from CLEER's per-token factors (loaded into the `app` database, never in the repository), shown under the answer and beside each configuration's accuracy on a public dashboard tab
 - [City Selection Plan](./docs/plans/city-selection.md): choosing one or more cities in the browser app, so a question is offered only those cities' MCP servers
 - [Deployment Plan](./docs/plans/deployment.md): the web app, backend and MCP servers on one DigitalOcean Droplet behind Cloudflare Tunnel, asking limited by Cloudflare Access, the dashboard public
+- [Storage Options Survey](./docs/plans/storage-options.md): the archive-of-record and query-store options for datasets that exceed Neon's free-tier limits, and how a locally provided source stays provenance-tracked
 
 # Contributing
 
