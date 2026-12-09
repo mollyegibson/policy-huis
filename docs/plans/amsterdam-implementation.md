@@ -237,7 +237,10 @@ The corpus has two halves. National law comes from the Basiswetten Bestand, whic
 own ordinance is a PDF source. The national set declared now is the framework the ordinance implements and the
 housing law around it: the Huisvestingswet, the Woningwet, the Wet versterking regie volkshuisvesting, the Civil
 Code's tenancy book, the rent-price Acts, orders and regulations, the affordable-rent and good-landlordship Acts,
-the fixed-term and vacancy Acts, the rent-allowance Act and order, and the short-term-let registration order.
+the fixed-term and vacancy Acts, the rent-allowance Act and order, the short-term-let registration order, and the
+Building Decree (`Besluit bouwwerken leefomgeving`), which carries the renovation energy-performance rules the
+climate question asks about. The Building Decree is a national order under the Omgevingswet, so the Bestand serves
+its current state and verifies its hash like any other regulation.
 
 The wider *Wonen, onroerend goed, bouwrecht* legal area is generated rather than typed. `config/areas.yaml` declares
 the rule — the repository's classification, the date to read, and the kinds and subjects to leave out — and the
@@ -250,6 +253,7 @@ generated files reproducible, and `build-area --check` fails when they drift fro
 | Document | Publisher | Type | Notes |
 |---|---|---|---|
 | Huisvestingsverordening Amsterdam 2024 | Gemeente Amsterdam | law | Amsterdam's housing ordinance; the first rule-plus-data pair's legal text |
+| Besluit bouwwerken leefomgeving | Binnenlandse Zaken en Koninkrijksrelaties | law | The national building decree; its renovation chapter sets the energy performance a renovated building must meet |
 | Woningbouwplan | Gemeente Amsterdam | report | Housing construction plan; targets and locations |
 | Wonen in Amsterdam | Gemeente Amsterdam | report | Housing in Amsterdam reports; OpenResearch factsheets are CC BY-NC-SA (attribution, non-commercial, share-alike), including the WiA 2025 woningmarkt factsheet (`https://openresearch.amsterdam/nl/page/135067/factsheet-wonen-in-amsterdam-wia-2025-%E2%80%93-woningmarkt`). Do not load until a project decision confirms NC/SA-compatible use for PolicyHuis ingest/display and that decision is recorded in-repo (scope, attribution, distribution terms). |
 | Council documents | Gemeente Amsterdam / Open Raadsinformatie | reference | For policy-staff questions; check reuse terms |
@@ -314,7 +318,7 @@ Copy of `sf-docs` with Dutch tools and citations.
 
 1. Add `ams-data` and `ams-docs` to `backend/config/servers.yaml` with prefixes `ams_data_` and `ams_docs_`, labels `Amsterdam Data` and `Amsterdam Documents`, and URLs on ports 8083 and 8084 — **done**; each server reads its port from `AMS_DATA_PORT` / `AMS_DOCS_PORT` in its own `.env`.
 2. `yarn dev --include amsterdam` works once the workspaces exist; update the README's running instructions.
-3. Restart the backend after adding a server or changing its tools; it lists tools only at connection time. The two servers are registered but offer no Amsterdam tools yet: `ams-data`'s toolkit is empty pending dbt models, and `ams-docs`' tools answer only once its database is loaded.
+3. Restart the backend after adding a server or changing its tools; it lists tools only at connection time. The two servers are registered and answer from their loaded schemas: `ams-data` publishes its tools, and `ams-docs` searches the documents in `ams_docs`; a document added to the corpus appears in the docs tools' descriptions only after the server is restarted.
 4. End-to-end check: ask a Dutch question; lookups show the server's label and titles; citation chips open Dutch sources; `app.tool_calls` records the calls.
 
 ## 6. Sequencing and dependencies
@@ -328,7 +332,7 @@ Copy of `sf-docs` with Dutch tools and citations.
 | M3. Load Amsterdam end to end — **done**: the `ams-data` Neon project is provisioned, migrations 0001–0008 applied, `nieuwbouwplannen` (1,048 rows), `inside_airbnb_listings` (10,612 records), `cbs_kerncijfers` (628 rows), `cbs_region_names` (628 rows), EP-Online (401,008 rows, 2026-12 file), BAG `verblijfsobjecten` (585,698 rows, 5 declared columns, 2026-12-02 export) and `klimaateffectatlas_buurten` (517 rows, projected fields, 2026-03-12 layer) loaded and archived, and `dbt build` passes (70 pass, 1 designed warn on six projects whose published tenure parts do not sum to their total). The database measures 894 MB. The pinned 2026-09-16 scrape's "17,090 rows" was a physical-line count; its real record count is 10,612, the difference being newlines inside quoted description fields | M2 | `ams_data` schema filled |
 | M4. `ams-data` server, tools, registration — **done**: ten tools are published, with the energy-label tools answering from the December register and the climate tools joining planned housing to the atlas by buurt code. The `dataset_info` keys are read when the server starts, so the running server needs a restart to offer a newly loaded dataset there. The server boots with the `ams_data_reader` connection string and is registered on port 8083 | M3 | Dutch data answers |
 | M5. Spike S3 (translation) and S4 Dutch run | M0a | Translation model, embedding decision |
-| M6. `amsterdam/ingest/documents/` and `ams-docs` | M5 | Dutch law answers |
+| M6. `amsterdam/ingest/documents/` and `ams-docs` — **done**: the national law corpus, the Amsterdam ordinance, the Woningbouwplan and its annual report, the two Huurcommissie policy books and the curated OpenBesluitvorming council documents are loaded, with the Building Decree added for the renovation energy-performance question. `ams-docs` holds 55 documents and 3,047 passages and measures 75 MB, leaving room under the 1 GB cap | M5 | Dutch law answers |
 | M7. Amsterdam and cross-city question set; evaluation | M4, M6 | Measured Dutch answers |
 
 S3 is the critical path for documents and is implemented; S6's pdfplumber tables were tested on the Woningbouwplan and rejected for these reports, which load as page text under their bookmarks.

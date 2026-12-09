@@ -131,6 +131,16 @@ besluit_op_de_huurtoeslag:
   raw_table: bwb_articles
   format: xml
 
+# The national building decree: the safety, health and energy-performance rules a building must meet, including the
+# energy requirements a renovation must satisfy.
+besluit_bouwwerken_leefomgeving:
+  kind: bwb
+  bwb_id: BWBR0041297
+  title: Besluit bouwwerken leefomgeving
+  publisher: Binnenlandse Zaken en Koninkrijksrelaties
+  raw_table: bwb_articles
+  format: xml
+
 # Registering a short-term let, which Amsterdam requires of hosts.
 besluit_registratie_toeristische_verhuur:
   kind: bwb

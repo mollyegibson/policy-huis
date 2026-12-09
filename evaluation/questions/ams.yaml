@@ -3,10 +3,10 @@
 # Facts are copied from the archived source each names, never computed or remembered: a data question's figures
 # change with every load, so data questions name none.
 #
-# Rule questions cite the BWB national laws loaded into ams-docs. The Woningbouwplan and its annual report are loaded
-# as reports; the Amsterdam ordinance is not in the corpus yet, so the draft set's ordinance, rule+data and cross-city
-# questions (docs/plans/netherlands-ingestion.md#amsterdam) remain pending. The climate questions (AMS-08 and AMS-09)
-# are covered by the energy-label and Klimaateffectatlas tools.
+# Rule questions cite the BWB national laws loaded into ams-docs and the Amsterdam housing ordinance. The
+# Woningbouwplan and its annual report are loaded as reports. The draft set's rule+data and cross-city questions
+# (docs/plans/netherlands-ingestion.md#amsterdam) remain pending. The climate questions (AMS-08 and AMS-09) are
+# covered by the energy-label and Klimaateffectatlas tools, and AMS-10 by the Building Decree.
 #
 # Energy-label questions use the EP-Online register joined to BAG verblijfsobjecten and Amsterdam buurten. Counts are
 # register labels, not homes, and change with each load, so the questions check tool use rather than figures.
@@ -137,6 +137,16 @@ questions:
       provisions:
         document: huisvestingsverordening_amsterdam_2024
         any: ["2.3.2"]
+
+  - id: ams-rule-05 # the draft set's AMS-10
+    type: rule
+    question: "Under the Besluit bouwwerken leefomgeving, what energy performance must a building meet when it is renovated?"
+    expect:
+      tools: [ams_docs_search_policy, ams_docs_get_provision]
+      documents: [besluit_bouwwerken_leefomgeving]
+      provisions:
+        document: besluit_bouwwerken_leefomgeving
+        any: ["5.20", "3.84"]
 
   - id: ams-report-01
     type: report

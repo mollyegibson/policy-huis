@@ -78,6 +78,14 @@ besluit_op_de_huurtoeslag:
   description: The order with the detailed rules for the rent allowance.
   splitter: law
 
+# The national building decree, which sets the energy performance a renovation must meet.
+besluit_bouwwerken_leefomgeving:
+  document_type: law
+  description: >-
+    The national building decree: the safety, health and energy-performance requirements a building must meet, and
+    the energy requirements that apply when a building is renovated.
+  splitter: law
+
 # Registering a short-term let, which a municipality can require of hosts.
 besluit_registratie_toeristische_verhuur:
   document_type: law

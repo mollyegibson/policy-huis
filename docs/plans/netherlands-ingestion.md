@@ -181,7 +181,7 @@ Draft questions for the Netherlands and across cities, taken from the project ov
 | AMS-07 | rule + data | Is Amsterdam on track for the share of social-rent homes its construction plan targets?   | Woningbouwplan reports; Nieuwbouwplannen          |
 | AMS-08 | climate     | How many homes in this neighborhood have energy label E or worse, and how old are they?   | EP-Online; BAG                                    |
 | AMS-09 | climate     | Which neighborhoods with planned housing face high heat stress or flood risk?             | Nieuwbouwplannen; Klimaateffectatlas              |
-| AMS-10 | climate     | What do Dutch building rules require for energy performance when a building is renovated? | National building regulations (source to confirm) |
+| AMS-10 | climate     | What do Dutch building rules require for energy performance when a building is renovated? | Besluit bouwwerken leefomgeving         |
 
 
 
